@@ -3,6 +3,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 from playwright.sync_api import sync_playwright
 from schemas import ContentAssetPack
+from config import AUTHOR_HANDLE, AUTHOR_NAME, AUTHOR_TAGLINE, DEFAULT_PILLAR
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -17,12 +18,12 @@ def _load_avatar_data_uri() -> str:
         for img_path in sorted(folder.iterdir()):
             if img_path.is_file() and img_path.suffix.lower() in allowed_exts:
                 stem = img_path.stem.lower()
-                if stem.startswith("profile") or stem.startswith("williams"):
+                if stem.startswith("profile"):
                     mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
                     encoded = base64.b64encode(img_path.read_bytes()).decode("ascii")
                     print(f"[Avatar] Loaded portrait from: {img_path}")
                     return f"data:{mime};base64,{encoded}"
-    print(f"[Avatar] WARNING: No profile/Williams image found in {TEMPLATES_DIR} or {BASE_DIR}")
+    print(f"[Avatar] WARNING: No profile image found. Add your photo as {TEMPLATES_DIR / 'profile.jpg'}")
     return ""
 
 
@@ -30,8 +31,8 @@ def render_pack_to_disk(
     pack: ContentAssetPack,
     seed: dict,
     base_output_dir: str = "output",
-    author_name: str = "Williams Adaji-Agbane",
-    author_handle: str = "@williamsadaji",
+    author_name: str = AUTHOR_NAME,
+    author_handle: str = AUTHOR_HANDLE,
 ) -> dict:
     week = seed.get("target_week", "2026-W51")
     seed_id = seed.get("seed_id", "SEED")
@@ -79,10 +80,11 @@ def render_pack_to_disk(
     slides_dicts = [s.model_dump() for s in pack.carousel_slides]
     full_html = template.render(
         slides=slides_dicts,
-        pillar=seed.get("pillar", "AI + Geosciences"),
+        pillar=seed.get("pillar", DEFAULT_PILLAR),
         total_slides=len(slides_dicts),
         author_name=author_name,
         author_handle=author_handle,
+        author_tagline=AUTHOR_TAGLINE,
         author_avatar_uri=avatar_uri,
     )
 
@@ -103,10 +105,11 @@ def render_pack_to_disk(
         for s_dict in slides_dicts:
             single_html = template.render(
                 slides=[s_dict],
-                pillar=seed.get("pillar", "AI + Geosciences"),
+                pillar=seed.get("pillar", DEFAULT_PILLAR),
                 total_slides=len(slides_dicts),
                 author_name=author_name,
                 author_handle=author_handle,
+                author_tagline=AUTHOR_TAGLINE,
                 author_avatar_uri=avatar_uri,
             )
             page.set_content(single_html, wait_until="networkidle")

@@ -5,6 +5,15 @@ import re
 from pathlib import Path
 import gspread
 
+from config import DEFAULT_PILLAR, PILLAR_ROTATION_ORDER
+
+# The only two tabs this pipeline reads and writes. Any other tabs in the
+# spreadsheet are never touched. Missing tabs are created on first use.
+TOPIC_QUEUE_TAB = "Topic_Queue"
+STAGING_TAB = "Staging_Review_Hub"
+
+TOPIC_QUEUE_HEADERS = ["Seed_ID", "Target_Week", "Pillar", "Topic", "Angle", "Status"]
+
 DEFAULT_STAGING_HEADERS = [
     "Asset_ID",
     "Seed_ID",
@@ -17,13 +26,6 @@ DEFAULT_STAGING_HEADERS = [
     "PDF_Ref",
     "Approval_Status",
     "Slide_Direct_URLs",
-]
-
-PILLAR_ROTATION_ORDER = [
-    "AI + Geosciences",
-    "Applied AI Engineering",
-    "Personal Development",
-    "Whole-Self Identity",
 ]
 
 
@@ -40,6 +42,29 @@ def _open_spreadsheet():
         raise RuntimeError(f"Service account JSON not found at: {sa_path}")
     gc = gspread.service_account(filename=sa_path)
     return gc.open_by_key(sheet_id)
+
+
+def _get_or_create_tab(sh, title: str, headers: list[str]):
+    """Return the tab called `title`, creating it with a header row if it does not exist yet."""
+    try:
+        return sh.worksheet(title)
+    except gspread.exceptions.WorksheetNotFound:
+        ws = sh.add_worksheet(title=title, rows=1000, cols=max(len(headers), 10))
+        ws.update([headers], range_name="A1")
+        try:
+            ws.freeze(rows=1)
+        except Exception:
+            pass  # cosmetic only
+        print(f"[Sheets] Created missing tab '{title}' with its header row.")
+        return ws
+
+
+def _topic_queue_tab(sh):
+    return _get_or_create_tab(sh, TOPIC_QUEUE_TAB, TOPIC_QUEUE_HEADERS)
+
+
+def _staging_tab(sh):
+    return _get_or_create_tab(sh, STAGING_TAB, DEFAULT_STAGING_HEADERS)
 
 
 def _get_first(row_map: dict, *aliases: str, default: str = "") -> str:
@@ -79,7 +104,7 @@ def get_topic_queue_snapshot() -> dict:
     (to prevent duplicates), and the next sequential SEED-XXX number.
     """
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Topic_Queue")
+    ws = _topic_queue_tab(sh)
     all_values = ws.get_all_values()
     if len(all_values) < 2:
         return {
@@ -115,7 +140,7 @@ def get_topic_queue_snapshot() -> dict:
             existing_topics.append(topic)
 
         status_lower = padded[status_col].strip().lower() if status_col is not None else ""
-        pillar = (padded[pillar_col].strip() if pillar_col is not None else "") or "Applied AI Engineering"
+        pillar = (padded[pillar_col].strip() if pillar_col is not None else "") or DEFAULT_PILLAR
 
         if status_lower == "scripted" or (status_lower == "" and topic):
             scripted_count += 1
@@ -135,12 +160,11 @@ def append_scripted_seeds(new_seeds: list[dict], start_seed_num: int | None = No
         return 0
 
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Topic_Queue")
+    ws = _topic_queue_tab(sh)
     all_values = ws.get_all_values()
 
-    default_headers = ["Seed_ID", "Target_Week", "Pillar", "Topic", "Angle", "Status"]
     if not all_values or not any(cell.strip() for cell in all_values[0]):
-        raw_headers = default_headers
+        raw_headers = list(TOPIC_QUEUE_HEADERS)
         ws.update([raw_headers], range_name="A1")
         all_values = [raw_headers]
     else:
@@ -161,7 +185,7 @@ def append_scripted_seeds(new_seeds: list[dict], start_seed_num: int | None = No
         if not topic:
             continue
         angle = str(item.get("angle") or item.get("core_thesis") or "").strip()
-        pillar = str(item.get("pillar") or "Applied AI Engineering").strip()
+        pillar = str(item.get("pillar") or DEFAULT_PILLAR).strip()
         target_week = str(item.get("target_week") or iso_week).strip()
         seed_id = f"SEED-{next_num + offset:03d}"
 
@@ -200,7 +224,7 @@ def promote_next_scripted_seed() -> dict | None:
     pillar rotation, unless a row is already 'Queued'.
     """
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Topic_Queue")
+    ws = _topic_queue_tab(sh)
     all_values = ws.get_all_values()
     if len(all_values) < 2:
         return None
@@ -245,7 +269,7 @@ def promote_next_scripted_seed() -> dict | None:
             scripted_candidates.append({
                 "row_idx": row_idx,
                 "seed_id": seed_id,
-                "pillar": pillar or "Applied AI Engineering",
+                "pillar": pillar or DEFAULT_PILLAR,
                 "topic": topic,
             })
 
@@ -291,7 +315,7 @@ def fetch_queued_seeds(use_local: bool = False) -> list[dict]:
         ]
 
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Topic_Queue")
+    ws = _topic_queue_tab(sh)
     all_values = ws.get_all_values()
     if len(all_values) < 2:
         return []
@@ -309,7 +333,7 @@ def fetch_queued_seeds(use_local: bool = False) -> list[dict]:
         seed["row_idx"] = row_idx
         seed["seed_id"] = _get_first(row_map, "seed_id", "id", default=f"SEED-{row_idx - 1:03d}")
         seed["target_week"] = _get_first(row_map, "target_week", "week")
-        seed["pillar"] = _get_first(row_map, "pillar", "category", default="Applied AI Engineering")
+        seed["pillar"] = _get_first(row_map, "pillar", "category", default=DEFAULT_PILLAR)
         seed["topic"] = _get_first(row_map, "topic", "title", "core_topic", "subject", "raw_idea")
         seed["raw_idea"] = _get_first(row_map, "raw_idea", "topic", "title", "core_topic", "subject")
         seed["angle"] = _get_first(row_map, "angle", "thesis", "core_thesis", "notes")
@@ -325,7 +349,7 @@ def update_topic_queue_status(seed_id: str, new_status: str = "Published") -> No
         return
     try:
         sh = _open_spreadsheet()
-        ws = sh.worksheet("Topic_Queue")
+        ws = _topic_queue_tab(sh)
         all_values = ws.get_all_values()
         if len(all_values) < 2:
             return
@@ -366,7 +390,7 @@ def push_generated_asset(
         return "ASSET-LOCAL"
 
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Staging_Review_Hub")
+    ws = _staging_tab(sh)
     all_values = ws.get_all_values()
 
     if not all_values or not any(cell.strip() for cell in all_values[0]):
@@ -419,7 +443,7 @@ def push_generated_asset(
 
 def fetch_approved_staging_rows() -> list[dict]:
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Staging_Review_Hub")
+    ws = _staging_tab(sh)
     all_values = ws.get_all_values()
     if len(all_values) < 2:
         return []
@@ -462,7 +486,7 @@ def fetch_approved_staging_rows() -> list[dict]:
 
 def mark_staging_row_published(row_idx: int, status_text: str = "Published") -> None:
     sh = _open_spreadsheet()
-    ws = sh.worksheet("Staging_Review_Hub")
+    ws = _staging_tab(sh)
     headers = ws.row_values(1)
     norm_headers = [_normalize_key(h) for h in headers]
     status_col = next(

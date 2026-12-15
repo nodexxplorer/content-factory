@@ -6,12 +6,7 @@ from pathlib import Path
 import requests
 from requests_oauthlib import OAuth1
 
-PILLAR_DEFAULT_HASHTAGS = {
-    "AI + Geosciences": ["#GeoAI", "#Geoscience", "#RemoteSensing", "#MachineLearning", "#EarthObservation"],
-    "Applied AI Engineering": ["#AppliedAI", "#MachineLearning", "#AIEngineering", "#MLOps", "#LLMOps"],
-    "Personal Development": ["#CareerGrowth", "#DeepWork", "#SystemsThinking", "#EngineeringMindset", "#Execution"],
-    "Whole-Self Identity": ["#Leadership", "#PurposeDriven", "#BuilderMindset", "#Growth", "#Authenticity"],
-}
+from config import FALLBACK_HASHTAGS, PILLAR_DEFAULT_HASHTAGS
 
 _HASHTAG_RE = re.compile(r"(?<!\w)#[A-Za-z][A-Za-z0-9_]*")
 _LITTLE_TEXT_RESERVED_RE = re.compile(r"([\\|{}@\[\]()<>*_~]|#(?![A-Za-z0-9_]))")
@@ -40,7 +35,7 @@ def _ensure_linkedin_hashtags(
     for source_tags in [
         trending_hashtags or [],
         _HASHTAG_RE.findall(fallback_caption or ""),
-        PILLAR_DEFAULT_HASHTAGS.get(pillar, ["#AI", "#Technology", "#Innovation", "#ThoughtLeadership"]),
+        PILLAR_DEFAULT_HASHTAGS.get(pillar, FALLBACK_HASHTAGS),
     ]:
         for tag in source_tags:
             clean_tag = tag if tag.startswith("#") else f"#{tag}"

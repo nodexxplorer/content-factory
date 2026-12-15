@@ -22,19 +22,14 @@ from sheets_sync import (
     push_generated_asset,
     fetch_approved_staging_rows,
     mark_staging_row_published,
+    STAGING_TAB,
 )
 from telegram_notifier import send_recording_prompt
 from fallback_video import build_faceless_slide_reel
 from social_publisher import dispatch_asset_everywhere
+from config import AUTHOR_HANDLE, AUTHOR_NAME, PILLAR_ROTATION_ORDER
 
 EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
-
-PILLAR_ROTATION_ORDER = [
-    "AI + Geosciences",
-    "Applied AI Engineering",
-    "Personal Development",
-    "Whole-Self Identity",
-]
 
 
 def get_candidate_models(client: genai.Client) -> list[str]:
@@ -95,11 +90,11 @@ def brainstorm_and_refill_backlog(
     recent_existing = snapshot["existing_topics"][-40:]
     avoid_block = "\n".join(f"- {t}" for t in recent_existing) if recent_existing else "- (none yet)"
     slot_lines = "\n".join(f"{i + 1}. {p}" for i, p in enumerate(requested_pillars))
+    pillar_names = ", ".join(PILLAR_ROTATION_ORDER)
 
     brainstorm_prompt = (
-        f"You are brainstorming {len(requested_pillars)} high-signal thought leadership content seeds "
-        "for a technical builder working across AI + Geosciences, Applied AI Engineering, "
-        "Personal Development, and Whole-Self Identity.\n"
+        f"You are brainstorming {len(requested_pillars)} high-signal content seeds "
+        f"for a developer and builder working across {pillar_names}.\n"
         "Search the web for current developments, real engineering bottlenecks, and timely debates in these fields.\n\n"
         f"Generate exactly 1 topic for each numbered pillar slot below:\n{slot_lines}\n\n"
         "Existing topics in the sheet (DO NOT repeat or closely overlap with any of these):\n"
@@ -108,8 +103,8 @@ def brainstorm_and_refill_backlog(
         '- "pillar": exact pillar name from the slot list above\n'
         '- "topic": crisp, concrete observation or technical insight (1 to 2 sentences)\n'
         '- "angle": sharp contrarian or practical thesis takeaway (1 sentence)\n\n'
-        "Rules: Ground AI in physical reality and domain rigor; ground personal growth in real execution under pressure; "
-        "avoid generic motivational fluff and never use em-dashes."
+        "Rules: Ground every topic in real building: concrete stacks, tradeoffs, bugs, and shipped projects. "
+        "Avoid generic motivational fluff and never use em-dashes."
     )
 
     existing_lower = {t.lower().strip() for t in snapshot["existing_topics"]}
@@ -280,7 +275,7 @@ def _get_last_processed_pillar(use_local: bool = False) -> str:
         import gspread
 
         gc = gspread.service_account(filename=sa_path)
-        ws = gc.open_by_key(sheet_id).worksheet("Staging_Review_Hub")
+        ws = gc.open_by_key(sheet_id).worksheet(STAGING_TAB)
         records = ws.get_all_records()
         for row in reversed(records):
             pillar = _get_field(row, "pillar", "Pillar")
@@ -457,8 +452,9 @@ def main():
     elif args.brainstorm_only:
         return
 
-    author_name = os.getenv("AUTHOR_NAME", "Williams Adaji-Agbane")
-    author_handle = os.getenv("AUTHOR_HANDLE", "@williamsadaji")
+    # `or` (not a getenv default) so an empty GitHub secret still falls back to config.py
+    author_name = os.getenv("AUTHOR_NAME", "").strip() or AUTHOR_NAME
+    author_handle = os.getenv("AUTHOR_HANDLE", "").strip() or AUTHOR_HANDLE
     publish_mode = os.getenv("PUBLISH_MODE", "approval_gated").strip().lower()
 
     raw_seeds = fetch_queued_seeds(use_local=args.local)

@@ -1,10 +1,10 @@
 [project]
 name = "thought-leadership-content-factory"
 version = "0.1.0"
-description = "Add your description here"
+description = "Automated content pipeline for developers: carousels, captions, threads, and video scripts."
 readme = "README.md"
 authors = [
-    { name = "Williams Adaji-Agbane", email = "williamsadaji2017@gmail.com" }
+    { name = "Fortune Divinewill" }
 ]
 requires-python = ">=3.15"
 dependencies = [

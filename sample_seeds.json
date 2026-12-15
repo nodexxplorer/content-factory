@@ -2,15 +2,22 @@
   {
     "seed_id": "SEED-001",
     "target_week": "2026-W51",
-    "pillar": "AI + Geosciences",
-    "raw_idea": "Why pure black-box deep learning fails on real-world geoscience data without physical and optical constraints.",
-    "core_thesis": "Grounding AI architectures in domain physics makes models more interpretable, generalizable, and data-efficient than brute-force scaling."
+    "pillar": "Web Development",
+    "raw_idea": "Why a frontend that feels slow is often a backend problem: chatty APIs and unindexed queries hiding behind loading spinners.",
+    "core_thesis": "Perceived speed comes from the whole request path, so profile the API and the database before reaching for a frontend rewrite."
   },
   {
     "seed_id": "SEED-002",
     "target_week": "2026-W51",
-    "pillar": "Personal Development",
-    "raw_idea": "Managing multiple high-stakes engineering projects, research deadlines, and teaching without burning out.",
-    "core_thesis": "Sustainable discipline is not willpower; it is designing repeatable systems that protect deep focus when multiple commitments collide."
+    "pillar": "Building with AI",
+    "raw_idea": "Using an AI coding assistant to ship a feature end to end, and where it still needs a human to review the work.",
+    "core_thesis": "AI makes writing code faster but does not decide what to build, so the real leverage is in clear specs and careful review."
+  },
+  {
+    "seed_id": "SEED-003",
+    "target_week": "2026-W51",
+    "pillar": "VR & Immersive Tech",
+    "raw_idea": "Building for VR in the browser with WebXR, and what changes when the user can walk around your interface.",
+    "core_thesis": "Immersive interfaces reward restraint: fewer elements, clearer depth cues, and comfort over spectacle."
   }
 ]
