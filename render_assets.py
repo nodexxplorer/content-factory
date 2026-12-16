@@ -60,19 +60,7 @@ def render_pack_to_disk(
     )
     x_path.write_text(x_formatted + "\n", encoding="utf-8")
 
-    # 5. Save Teleprompter Video Script
-    script_path = out_dir / "05_video_script.md"
-    lines = [
-        f"# Teleprompter Script: {pack.hook_title}",
-        f"**Pillar:** {seed.get('pillar', '')} | **Seed:** {seed_id}\n",
-        "---\n",
-    ]
-    for seg in pack.video_script_segments:
-        lines.append(f"### {seg.timestamp_hint} — `{seg.visual_cue}`")
-        lines.append(f"{seg.spoken_line}\n")
-    script_path.write_text("\n".join(lines), encoding="utf-8")
-
-    # 6. Render HTML -> Multi-page LinkedIn PDF + Instagram JPEGs (Instagram Graph API requires JPEG)
+    # 5. Render HTML -> Multi-page LinkedIn PDF + Instagram JPEGs (Instagram Graph API requires JPEG)
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
     template = env.get_template("carousel_slide.html")
     avatar_uri = _load_avatar_data_uri()
@@ -127,7 +115,6 @@ def render_pack_to_disk(
     return {
         "folder": str(out_dir),
         "pdf_path": str(pdf_path),
-        "script_path": str(script_path),
         "ig_slides_dir": str(ig_dir),
         "slide_files": slide_files,
     }

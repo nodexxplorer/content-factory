@@ -6,10 +6,10 @@ from dotenv import load_dotenv
 from social_publisher import dispatch_asset_everywhere
 
 load_dotenv()
-st.set_page_config(page_title="Thought Leadership Content Factory", layout="wide")
+st.set_page_config(page_title="Content Factory", layout="wide")
 
-st.title("Thought Leadership Content Factory")
-st.caption("Review rendered PDFs/slides, edit platform copy, read teleprompter scripts, and publish.")
+st.title("Content Factory")
+st.caption("Review rendered PDFs and slides, edit platform copy, and publish.")
 
 output_root = Path("output")
 if not output_root.exists() or not any(output_root.iterdir()):
@@ -32,10 +32,9 @@ if pdf_file.exists():
         mime="application/pdf",
     )
 
-tab_copy, tab_slides, tab_teleprompter = st.tabs([
+tab_copy, tab_slides = st.tabs([
     "1. Edit Platform Copy",
     "2. Preview Carousel Slides",
-    "3. Teleprompter & Recording Cue",
 ])
 
 with tab_copy:
@@ -84,14 +83,3 @@ with tab_slides:
         for idx, img_path in enumerate(ig_slides):
             with cols[idx % 4]:
                 st.image(str(img_path), caption=img_path.name, use_container_width=True)
-
-with tab_teleprompter:
-    font_size = st.slider("Teleprompter Font Size (px)", min_value=22, max_value=52, value=34)
-    for seg in pack_data.get("video_script_segments", []):
-        st.markdown(
-            f"<div style='background:#0F172A;padding:24px;border-radius:12px;margin-bottom:18px;border-left:5px solid #14B8A6;'>"
-            f"<div style='color:#FBBF24;font-size:18px;font-weight:700;margin-bottom:8px;'>{seg['timestamp_hint']} &nbsp; {seg['visual_cue']}</div>"
-            f"<div style='color:#F8FAFC;font-size:{font_size}px;line-height:1.45;'>{seg['spoken_line']}</div>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )

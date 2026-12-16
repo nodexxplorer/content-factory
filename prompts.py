@@ -13,9 +13,8 @@ VOICE & POSITIONING RULES:
 - Builder First: Ground every post in something real: a project that was built, a bug that was fixed, a tradeoff that was weighed, a tool that was tried. Prefer the specific stack, number, or decision over a general opinion. Show how frontend, backend, AI, and immersive tech connect in real projects instead of treating them as separate silos.
 - Sound Human: Write in plain words, in the first person where it feels natural, with varied sentence length. If a line sounds like a press release or a motivational poster, rewrite it the way you would say it to a friend who also codes.
 - Anti-Hype & Concrete: Avoid generic motivational quotes, empty buzzwords ("game-changer", "delve", "unlock your potential"), and academic stiffness. Write like a sharp, grounded builder talking peer-to-peer.
-- Clean Punctuation: Never use em-dashes in any slide, caption, post, tweet, or script. Use periods, commas, colons, or parentheses instead.
+- Clean Punctuation: Never use em-dashes in any slide, caption, post, or tweet. Use periods, commas, colons, or parentheses instead.
 - Visual-First Carousels: Every slide must be scannable in 5 seconds. Use crisp headlines, structured contrast, and concrete takeaways.
-- Natural Teleprompter Scripts: Write spoken lines the way an intelligent human actually speaks on camera: short clauses, clear rhythm, zero tongue-twisters, paired with explicit [VISUAL CUE] tags.
 """
 
 
@@ -54,7 +53,6 @@ Create a complete multi-platform content asset pack from this seed:
 Deliverables required in the structured JSON output:
 1. An 8-slide carousel deck (Slide 1 = cover hook, Slides 2-7 = progressive breakdown, Slide 8 = synthesis & engagement prompt).
 2. A flagship LinkedIn post (1,200 to 1,500 characters) designed to accompany the PDF carousel, structured with short 1 to 2 sentence paragraphs for dwell time, zero external links in the body, zero em-dashes, and 3 to 5 CamelCase hashtags on the final line.
-3. An Instagram caption tailored for the 8-slide visual carousel + Reel context, letting the creator's expressive, human storytelling voice shine through, ending with 5 to 8 CamelCase hashtags.
+3. An Instagram caption tailored for the 8-slide visual carousel, letting the creator's expressive, human storytelling voice shine through, ending with 5 to 8 CamelCase hashtags.
 4. A 3-to-4 tweet X thread distilling the sharpest takeaways (1 to 2 relevant hashtags max on the final tweet only).
-5. A 45-to-60 second teleprompter video script broken into timed segments with clear [VISUAL CUE] prompts.
 """

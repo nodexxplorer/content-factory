@@ -24,5 +24,5 @@ In your GitHub repo, open **Settings → Secrets and variables → Actions → N
   - **Instagram (Business/Creator):** `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID`. (`cloud_storage.py` automatically uploads your 8 JPEG slides to Google Drive and passes public HTTPS links to Instagram's Carousel API.)
   - **X (Twitter):** `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`.
 - **Publishing Mode (`PUBLISH_MODE`):**
-  - `approval_gated` (default): Cloud runner generates your drafts, uploads PDF/slides to Google Drive, pings Telegram with your video script, and waits until you change `Approval_Status` in your Google Sheet from `Needs Review` to `Approved`—then automatically publishes them on the next 4-hour check!
+  - `approval_gated` (default): Cloud runner generates your drafts, uploads PDF/slides to Google Drive, pings Telegram that your drafts are ready, and waits until you change `Approval_Status` in your Google Sheet from `Needs Review` to `Approved`—then automatically publishes them on the next 4-hour check!
   - `immediate`: Generates and publishes immediately during the Sunday cloud run.

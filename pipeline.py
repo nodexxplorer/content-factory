@@ -24,8 +24,7 @@ from sheets_sync import (
     mark_staging_row_published,
     STAGING_TAB,
 )
-from telegram_notifier import send_recording_prompt
-from fallback_video import build_faceless_slide_reel
+from telegram_notifier import send_drafts_ready
 from social_publisher import dispatch_asset_everywhere
 from config import AUTHOR_HANDLE, AUTHOR_NAME, PILLAR_ROTATION_ORDER
 
@@ -416,7 +415,6 @@ def main():
     load_dotenv()
     parser = argparse.ArgumentParser(description="Run Cloud Thought Leadership Content Factory")
     parser.add_argument("--local", action="store_true", help="Use sample_seeds.json instead of Google Sheets")
-    parser.add_argument("--fallback-video", action="store_true", help="Auto-build faceless TTS slide Reel via FFmpeg")
     parser.add_argument("--no-publish", action="store_true", help="Generate drafts only without publishing")
     parser.add_argument("--publish-approved-only", action="store_true", help="Only publish rows marked Approved in Sheet")
     parser.add_argument("--promote-only", action="store_true", help="Promote 1 Scripted row in Topic_Queue to Queued and exit")
@@ -483,9 +481,6 @@ def main():
             )
             print(f"[Rendered] Assets saved to {paths['folder']}")
 
-            if args.fallback_video:
-                build_faceless_slide_reel(pack, paths)
-
             drive_info = {} if args.local else upload_pack_to_drive(paths)
 
             if not args.no_publish and publish_mode == "immediate":
@@ -512,7 +507,7 @@ def main():
             else:
                 push_generated_asset(seed, pack, paths, drive_info, approval_status="Needs Review", use_local=args.local)
 
-            send_recording_prompt(pack, seed, paths, drive_info)
+            send_drafts_ready(pack, seed, paths, drive_info)
 
             if idx < len(seeds) - 1:
                 time.sleep(5)

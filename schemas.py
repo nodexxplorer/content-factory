@@ -21,16 +21,6 @@ class CarouselSlide(BaseModel):
     )
 
 
-class VideoSegment(BaseModel):
-    timestamp_hint: str = Field(description="Approximate time range, e.g., '0:00 - 0:12'.")
-    visual_cue: str = Field(
-        description="Specific visual instruction, e.g., '[FACE TO CAMERA]' or '[SHOW SLIDE 03 DIAGRAM]'."
-    )
-    spoken_line: str = Field(
-        description="Natural, conversational teleprompter line meant to be read aloud smoothly."
-    )
-
-
 class ContentAssetPack(BaseModel):
     hook_title: str = Field(description="Primary scroll-stopping hook sentence.")
     slug: str = Field(description="Filesystem-safe kebab-case slug, max 40 chars.")
@@ -51,7 +41,4 @@ class ContentAssetPack(BaseModel):
     )
     x_thread: List[str] = Field(
         description="3 to 4 punchy tweets (each under 260 characters) distilling the core thesis."
-    )
-    video_script_segments: List[VideoSegment] = Field(
-        description="4 to 6 segments totaling ~45-60 seconds (~115-135 spoken words total)."
     )
