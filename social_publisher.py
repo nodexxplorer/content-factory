@@ -236,6 +236,67 @@ def publish_to_instagram_carousel(caption: str, slide_urls: list[str]) -> dict:
     return {"status": "error", "step": "media_publish", "detail": pub_resp.text[:300]}
 
 
+def publish_to_facebook_page(
+    message: str,
+    slide_urls: list[str] | None = None,
+    slide_paths: list[str] | None = None,
+) -> dict:
+    """Publish a text or multi-photo post to a Facebook Page via the Meta Graph API."""
+    token = os.getenv("FACEBOOK_ACCESS_TOKEN", "").strip()
+    page_id = os.getenv("FACEBOOK_PAGE_ID", "").strip()
+    graph_ver = os.getenv("FACEBOOK_GRAPH_VERSION", "").strip() or "v26.0"
+    if not token or not page_id:
+        return {"status": "skipped", "reason": "FACEBOOK_ACCESS_TOKEN or FACEBOOK_PAGE_ID not set"}
+
+    base = f"https://graph.facebook.com/{graph_ver}/{page_id}"
+    attached_media = []
+    urls = list(slide_urls or [])[:10]
+    local_files = [Path(p) for p in (slide_paths or []) if Path(p).is_file()][:10]
+
+    if not urls and local_files:
+        imgbb_key = os.getenv("IMGBB_API_KEY", "").strip()
+        if imgbb_key:
+            try:
+                from cloud_storage import _upload_to_imgbb
+
+                urls = [_upload_to_imgbb(p, imgbb_key) for p in local_files]
+            except Exception as exc:
+                print(f"[Publisher] ImgBB upload failed ({exc}); falling back to direct Facebook upload")
+                urls = []
+
+    if urls:
+        for url in urls:
+            photo_resp = requests.post(
+                f"{base}/photos",
+                data={"url": url, "published": "false", "access_token": token},
+                timeout=30,
+            )
+            if not photo_resp.ok:
+                return {"status": "error", "step": "upload_photo", "detail": photo_resp.text[:300]}
+            attached_media.append({"media_fbid": photo_resp.json()["id"]})
+    else:
+        for img_path in local_files:
+            with img_path.open("rb") as fh:
+                photo_resp = requests.post(
+                    f"{base}/photos",
+                    data={"published": "false", "access_token": token},
+                    files={"source": fh},
+                    timeout=120,
+                )
+            if not photo_resp.ok:
+                return {"status": "error", "step": "upload_photo", "detail": photo_resp.text[:300]}
+            attached_media.append({"media_fbid": photo_resp.json()["id"]})
+
+    feed_payload: dict = {"message": message, "access_token": token}
+    if attached_media:
+        feed_payload["attached_media"] = attached_media
+
+    feed_resp = requests.post(f"{base}/feed", json=feed_payload, timeout=30)
+    if feed_resp.ok:
+        return {"status": "published", "post_id": feed_resp.json().get("id", ""), "photos": len(attached_media)}
+    return {"status": "error", "step": "create_feed_post", "detail": feed_resp.text[:300]}
+
+
 def publish_to_x_thread(tweets: list[str]) -> dict:
     api_key = os.getenv("X_API_KEY", "").strip()
     api_secret = os.getenv("X_API_SECRET", "").strip()
@@ -269,6 +330,7 @@ def dispatch_asset_everywhere(asset_payload: dict) -> dict:
     - Webhook (Make/n8n/Metricool/Buffer/Upload-Post)
     - LinkedIn Posts + Documents API
     - Instagram Graph API Carousel
+    - Facebook Page Graph API Post
     - X API v2 Thread
     """
     results = {}
@@ -289,6 +351,13 @@ def dispatch_asset_everywhere(asset_payload: dict) -> dict:
     results["instagram"] = publish_to_instagram_carousel(
         caption=asset_payload["instagram_caption"],
         slide_urls=asset_payload.get("slide_direct_urls", []),
+    )
+
+    fb_message = asset_payload.get("facebook_post") or asset_payload.get("instagram_caption") or asset_payload.get("linkedin_post", "")
+    results["facebook"] = publish_to_facebook_page(
+        message=fb_message,
+        slide_urls=asset_payload.get("slide_direct_urls", []),
+        slide_paths=asset_payload.get("slide_paths", []),
     )
 
     results["x"] = publish_to_x_thread(asset_payload.get("x_thread", []))

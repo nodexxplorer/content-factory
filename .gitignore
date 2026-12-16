@@ -4,3 +4,4 @@ __pycache__/
 .env
 service_account.json
 output/
+gen-lang-client-0036080008-d5aa16f090bc.json

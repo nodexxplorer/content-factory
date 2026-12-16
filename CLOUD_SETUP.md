@@ -1,6 +1,6 @@
 # Cloud Deployment & Auto-Publishing Guide
 
-This setup moves your Content Factory off your local PC onto **GitHub Actions** (free cloud runner) and automatically dispatches your carousels, captions, and threads to **LinkedIn**, **Instagram**, and **X**.
+This setup moves your Content Factory off your local PC onto **GitHub Actions** (free cloud runner) and automatically dispatches your carousels, captions, and threads to **LinkedIn**, **Instagram**, **Facebook Page**, and **X**.
 
 ## 1. Push Project to a Private GitHub Repository
 1. Create a new **Private** repository on GitHub (e.g., `thought-leadership-content-factory`).
@@ -22,6 +22,7 @@ In your GitHub repo, open **Settings → Secrets and variables → Actions → N
 - **Option B — Direct Native Platform APIs (Publishes directly to your profiles):**
   - **LinkedIn:** `LINKEDIN_ACCESS_TOKEN` (with `w_member_social` scope) and `LINKEDIN_PERSON_URN` (e.g., `urn:li:person:xxxxxxxx`).
   - **Instagram (Business/Creator):** `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID`. (`cloud_storage.py` automatically uploads your 8 JPEG slides to Google Drive and passes public HTTPS links to Instagram's Carousel API.)
+  - **Facebook Page:** `FACEBOOK_ACCESS_TOKEN` (a long-lived **Page** Access Token from `me/accounts` with `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts` permissions—not a User token) and `FACEBOOK_PAGE_ID`. (`social_publisher.py` publishes your caption/text along with up to 10 carousel slide images via `slide_direct_urls` or local `slide_paths`.)
   - **X (Twitter):** `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`.
 - **Publishing Mode (`PUBLISH_MODE`):**
   - `approval_gated` (default): Cloud runner generates your drafts, uploads PDF/slides to Google Drive, pings Telegram that your drafts are ready, and waits until you change `Approval_Status` in your Google Sheet from `Needs Review` to `Approved`—then automatically publishes them on the next 4-hour check!
