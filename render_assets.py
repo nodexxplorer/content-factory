@@ -27,6 +27,12 @@ def _load_avatar_data_uri() -> str:
     return ""
 
 
+def _load_logo_data_uri(filename: str) -> str:
+    logo_path = TEMPLATES_DIR / filename
+    encoded = base64.b64encode(logo_path.read_bytes()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
 def render_pack_to_disk(
     pack: ContentAssetPack,
     seed: dict,
@@ -76,6 +82,8 @@ def render_pack_to_disk(
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
     template = env.get_template("carousel_slide.html")
     avatar_uri = _load_avatar_data_uri()
+    logo_light_uri = _load_logo_data_uri("nx-logo-white.png")
+    logo_dark_uri = _load_logo_data_uri("nx-logo-black.png")
 
     slides_dicts = [s.model_dump() for s in pack.carousel_slides]
     full_html = template.render(
@@ -86,6 +94,9 @@ def render_pack_to_disk(
         author_handle=author_handle,
         author_tagline=AUTHOR_TAGLINE,
         author_avatar_uri=avatar_uri,
+        logo_uri=logo_light_uri,
+        logo_light_uri=logo_light_uri,
+        logo_dark_uri=logo_dark_uri,
     )
 
     pdf_path = out_dir / "02_linkedin_carousel.pdf"
@@ -111,6 +122,9 @@ def render_pack_to_disk(
                 author_handle=author_handle,
                 author_tagline=AUTHOR_TAGLINE,
                 author_avatar_uri=avatar_uri,
+                logo_uri=logo_light_uri,
+                logo_light_uri=logo_light_uri,
+                logo_dark_uri=logo_dark_uri,
             )
             page.set_content(single_html, wait_until="networkidle")
             jpg_path = ig_dir / f"slide_{s_dict['slide_number']:02d}.jpg"

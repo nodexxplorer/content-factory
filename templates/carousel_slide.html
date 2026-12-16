@@ -1,4 +1,653 @@
+
 <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>NodeXplorer Editorial Carousel</title>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+@page {
+  size: 1080px 1350px;
+  margin: 0;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --ivory: #F3F2EE;
+  --paper: #E9E8E3;
+  --black: #101010;
+  --dark: #181818;
+  --muted-light: #686868;
+  --muted-dark: #A5A5A5;
+  --silver: #B8B8B5;
+  --font: 'Inter', sans-serif;
+}
+
+html, body {
+  width: 1080px;
+  margin: 0;
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background: var(--black);
+  color: var(--black);
+}
+
+.slide {
+  width: 1080px;
+  height: 1350px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 68px 78px 62px;
+  display: flex;
+  flex-direction: column;
+  page-break-after: always;
+  background: var(--ivory);
+  color: var(--black);
+}
+
+.slide:last-child {
+  page-break-after: auto;
+}
+
+/* THEME */
+
+.slide--light {
+  background: var(--ivory);
+  color: var(--black);
+}
+
+.slide--dark {
+  background: var(--black);
+  color: #F6F5F1;
+}
+
+.slide--light .muted {
+  color: var(--muted-light);
+}
+
+.slide--dark .muted {
+  color: var(--muted-dark);
+}
+
+/* HEADER */
+
+.header {
+  height: 62px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  position: relative;
+  z-index: 5;
+}
+
+.brand-logo {
+  width: 66px;
+  height: 54px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.brand-fallback {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -3px;
+}
+
+.header-meta {
+  text-align: right;
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  max-width: 160px;
+  font-weight: 600;
+}
+
+/* MAIN CONTENT */
+
+.main {
+  flex: 1;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.eyebrow {
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: .17em;
+  text-transform: uppercase;
+  font-weight: 700;
+  margin-bottom: 30px;
+  color: #858580;
+}
+
+.slide--dark .eyebrow {
+  color: #B9B9B4;
+}
+
+.headline {
+  font-family: 'Manrope', sans-serif;
+  font-size: 68px;
+  font-weight: 600;
+  letter-spacing: -.065em;
+  line-height: 1.04;
+  max-width: 760px;
+  margin-bottom: 30px;
+  text-wrap: balance;
+}
+
+.body-text {
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.55;
+  max-width: 470px;
+  color: var(--muted-light);
+}
+
+.slide--dark .body-text {
+  color: var(--muted-dark);
+}
+
+.subline {
+  font-size: 16px;
+  letter-spacing: .05em;
+  line-height: 1.6;
+  margin-top: 24px;
+}
+
+/* VISUAL / GENERATED IMAGE */
+
+.visual {
+  position: absolute;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.visual img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center;
+}
+
+
+/* Cover: image on right, text on left */
+
+.slide--cover .visual {
+  right: 0;
+  bottom: 0;
+  width: 54%;
+  height: 79%;
+}
+
+.slide--cover .main {
+  justify-content: center;
+  max-width: 600px;
+}
+
+.slide--cover .headline {
+  font-size: 82px;
+  max-width: 590px;
+}
+
+/* Split: editorial two-column layout */
+
+.slide--split .visual {
+  right: 0;
+  top: 0;
+  width: 51%;
+  height: 100%;
+}
+
+.slide--split .main {
+  max-width: 490px;
+  padding-right: 25px;
+}
+
+.slide--split .headline {
+  font-size: 64px;
+}
+
+/* Full-bleed image */
+
+.slide--image .visual {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.slide--image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    rgba(0,0,0,.08) 10%,
+    rgba(0,0,0,.12) 45%,
+    rgba(0,0,0,.82) 100%
+  );
+}
+
+.slide--image .main {
+  justify-content: flex-end;
+  padding-bottom: 100px;
+  max-width: 750px;
+}
+
+.slide--image .headline {
+  font-size: 78px;
+  color: white;
+}
+
+.slide--image .body-text {
+  color: rgba(255,255,255,.82);
+}
+
+/* Statement layout */
+
+.slide--statement .main {
+  justify-content: center;
+}
+
+.slide--statement .headline {
+  font-size: 94px;
+  max-width: 900px;
+  line-height: .99;
+}
+
+.slide--statement .body-text {
+  margin-top: 24px;
+}
+
+/* Services layout */
+
+.slide--services .main {
+  justify-content: flex-start;
+  padding-top: 125px;
+}
+
+.slide--services .headline {
+  font-size: 70px;
+  max-width: 760px;
+  margin-bottom: 65px;
+}
+
+.services-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-width: 790px;
+}
+
+.service {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  padding: 27px 0;
+  border-top: 1px solid rgba(0,0,0,.17);
+}
+
+.slide--dark .service {
+  border-color: rgba(255,255,255,.2);
+}
+
+.service-icon {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 23px;
+}
+
+.service-title {
+  font-size: 23px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.service-description {
+  font-size: 16px;
+  color: var(--muted-light);
+}
+
+.slide--dark .service-description {
+  color: var(--muted-dark);
+}
+
+/* TAKEAWAY */
+
+.takeaway {
+  position: relative;
+  z-index: 3;
+  max-width: 630px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(0,0,0,.25);
+  margin-top: 30px;
+}
+
+.slide--dark .takeaway {
+  border-color: rgba(255,255,255,.25);
+}
+
+.takeaway-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+  font-weight: 700;
+  margin-bottom: 10px;
+  color: #888880;
+}
+
+.takeaway-text {
+  font-family: 'Manrope', sans-serif;
+  font-size: 23px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+/* CTA */
+
+.slide--cta .main {
+  justify-content: center;
+}
+
+.slide--cta .headline {
+  font-size: 78px;
+  max-width: 790px;
+}
+
+.author-card {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-top: 55px;
+  padding-top: 28px;
+  border-top: 1px solid rgba(0,0,0,.2);
+  position: relative;
+  z-index: 3;
+}
+
+.slide--dark .author-card {
+  border-color: rgba(255,255,255,.25);
+}
+
+.author-avatar {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center 20%;
+  filter: grayscale(100%);
+}
+
+.author-name {
+  font-size: 23px;
+  font-weight: 700;
+  margin-bottom: 7px;
+}
+
+.author-tagline {
+  font-size: 15px;
+  color: var(--muted-light);
+}
+
+.slide--dark .author-tagline {
+  color: var(--muted-dark);
+}
+
+/* FOOTER */
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  z-index: 5;
+  padding-top: 22px;
+  border-top: 1px solid rgba(0,0,0,.18);
+  font-size: 13px;
+  letter-spacing: .06em;
+}
+
+.slide--dark .footer {
+  border-color: rgba(255,255,255,.2);
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+}
+
+.footer-logo {
+  width: 35px;
+  height: 35px;
+  object-fit: contain;
+}
+
+.slide-number {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: .08em;
+}
+
+.slide-number span {
+  color: #969690;
+}
+
+.swipe-hint {
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* OPTIONAL IMAGE LABEL */
+
+.image-caption {
+  position: absolute;
+  z-index: 3;
+  right: 78px;
+  bottom: 112px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  color: white;
+}
+
+/* PRINT */
+
+@media print {
+  body {
+    width: 1080px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .slide {
+    break-after: page;
+  }
+
+  .slide:last-child {
+    break-after: auto;
+  }
+}
+</style>
+</head>
+
+<body>
+
+{% for slide in slides %}
+
+{% set theme = slide.theme|default('light') %}
+{% set layout = slide.layout|default('split') %}
+{% set is_last = loop.last or slide.slide_type == 'cta' %}
+
+<section class="slide slide--{{ theme }} slide--{{ layout }}{% if is_last %} slide--cta{% elif slide.slide_type == 'cover' %} slide--cover{% endif %}">
+
+  <!-- Generated / Uploaded Image -->
+  {% if slide.image_uri %}
+  <div class="visual">
+    <img
+      src="{{ slide.image_uri }}"
+      alt="{{ slide.image_alt|default(slide.headline) }}"
+      
+    >
+  </div>
+  {% endif %}
+
+  <!-- Header -->
+  <header class="header">
+
+    {% if logo_uri %}
+      <img
+        class="brand-logo"
+        src="{{ logo_light_uri if theme == 'light' and logo_light_uri else (logo_dark_uri if theme == 'dark' and logo_dark_uri else logo_uri) }}"
+        alt="NodeXplorer"
+      >
+    {% else %}
+      <!-- <div class="brand-fallback">NX.</div> -->
+       <img src="{{ 'nx-logo-white.png' if theme == 'light' else 'nx-logo-black.png' }}" alt="">
+    {% endif %}
+
+    <div class="header-meta">
+      {{ slide.header_label|default(pillar) }}
+    </div>
+
+  </header>
+
+  <!-- Main Content -->
+  <main class="main">
+
+    {% if slide.eyebrow %}
+      <div class="eyebrow">{{ slide.eyebrow }}</div>
+    {% endif %}
+
+    <h1 class="headline">{{ slide.headline }}</h1>
+
+    {% if slide.body %}
+      <p class="body-text">{{ slide.body }}</p>
+    {% endif %}
+
+    {% if slide.subline %}
+      <div class="subline">{{ slide.subline }}</div>
+    {% endif %}
+
+    <!-- Optional Services -->
+    {% if slide.services %}
+    <div class="services-list">
+      {% for service in slide.services %}
+      <div class="service">
+        <div class="service-icon">
+          {{ service.icon|default('↗') }}
+        </div>
+        <div>
+          <div class="service-title">{{ service.title }}</div>
+          <div class="service-description">
+            {{ service.description }}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Optional Key Takeaway -->
+    {% if slide.key_takeaway %}
+    <div class="takeaway">
+      <div class="takeaway-label">
+        {{ slide.takeaway_label|default('Key Insight') }}
+      </div>
+      <div class="takeaway-text">
+        {{ slide.key_takeaway }}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Final Author Card -->
+    {% if is_last %}
+    <div class="author-card">
+
+      {% if author_avatar_uri %}
+      <img
+        class="author-avatar"
+        src="{{ author_avatar_uri }}"
+        alt="{{ author_name }}"
+      >
+      {% endif %}
+
+      <div>
+        <div class="author-name">{{ author_name }}</div>
+        <div class="author-tagline">
+          {{ author_tagline }} · {{ author_handle }}
+        </div>
+      </div>
+
+    </div>
+    {% endif %}
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+
+    <div class="footer-brand">
+      {% if logo_uri %}
+      <img
+        class="footer-logo"
+        src="{{ logo_light_uri if theme == 'light' and logo_light_uri else (logo_dark_uri if theme == 'dark' and logo_dark_uri else logo_uri) }}"
+        alt=""
+      >
+      {% endif %}
+      <span>NodeXplorer</span>
+    </div>
+
+    <div class="slide-number">
+      {{ "%02d"|format(slide.slide_number|default(loop.index)) }}
+      <span>/ {{ "%02d"|format(total_slides) }}</span>
+    </div>
+
+    <div class="swipe-hint">
+      {% if is_last %}
+        Save · Share · Explore
+      {% else %}
+        Swipe to explore →
+      {% endif %}
+    </div>
+
+  </footer>
+
+</section>
+
+{% endfor %}
+
+</body>
+</html>
+
+
+<!-- <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -123,4 +772,4 @@
   </section>
   {% endfor %}
 </body>
-</html>
+</html> -->
