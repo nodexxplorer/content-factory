@@ -142,6 +142,24 @@ class TestFinalize(unittest.TestCase):
         self.assertIsNone(out[0][2]["research"])
 
 
+class TestRescore(unittest.TestCase):
+    def test_short_search_result_is_rescored_with_page_text(self):
+        j = Job(source="gemini-search", title="Frontend Intern", company="Lagos Labs", url="https://l.ng/1",
+                location="Lagos, Nigeria", remote=False, description="Frontend internship.")
+        low = score_job(j, PROFILE)
+        self.assertLess(low.score, 60)
+        page = "Lagos Labs Frontend Intern. You will use React, TypeScript, Next.js and Tailwind CSS."
+        out = finalize_leads([(j, low)], 5, PROFILE, verify=lambda x: ("ok", "link checked", page))
+        self.assertEqual(len(out), 1)
+        self.assertGreaterEqual(out[0][1].score, 60)
+
+    def test_page_that_does_not_help_is_dropped(self):
+        j = Job(source="gemini-search", title="Frontend Intern", company="Lagos Labs", url="https://l.ng/2",
+                location="Lagos, Nigeria", remote=False, description="Frontend internship.")
+        out = finalize_leads([(j, score_job(j, PROFILE))], 5, PROFILE, verify=lambda x: ("ok", "link checked", "Lagos Labs Frontend Intern. Apply now."))
+        self.assertEqual(out, [])
+
+
 class TestStoreRow(unittest.TestCase):
     def test_enriched_row(self):
         j = J()

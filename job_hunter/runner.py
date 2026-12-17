@@ -32,15 +32,18 @@ def select_leads(jobs: list[Job], profile: dict, known_ids: set[str], limit: int
             continue
         seen_ids.add(job.job_id)
         seen_pairs.add(pair)
-        if a.score >= min_score:
+        # Search-engine finds only have a one-line summary. Let them through a bit below the
+        # cutoff, then re-score after the page is read (see finalize_leads).
+        short = len(job.description) < 300
+        if a.score >= min_score or (short and a.score >= min_score - 20):
             scored.append((job, a))
     scored.sort(key=lambda p: p[1].score, reverse=True)
     return scored[:limit], passed
 
 
-def finalize_leads(candidates, limit, profile, verify=check_listing, research=None):
-    """Check each candidate's link, research it, drop dead or suspicious ones.
-    Returns (job, assessment, extra) tuples, best score first, at most `limit`."""
+def finalize_leads(candidates, limit, profile, verify=check_listing, research=None, min_score=C.MIN_SCORE):
+    """Check each candidate's link, re-score it with the page text, research it, and drop
+    dead, low-scoring or suspicious ones. Returns (job, assessment, extra), best first."""
     out = []
     for job, a in candidates:
         if len(out) >= limit:
@@ -49,11 +52,18 @@ def finalize_leads(candidates, limit, profile, verify=check_listing, research=No
         if state == "dead":
             print(f"[Jobs] dropped {job.title} @ {job.company}: {note}")
             continue
+        if page_text and len(job.description) < 300:
+            job.description = f"{job.description} {page_text[:6000]}".strip()
+            a = score_job(job, profile)
+        if a.rejected or a.score < min_score:
+            print(f"[Jobs] dropped {job.title} @ {job.company}: {a.rejected or f'score {a.score} after reading the page'}")
+            continue
         data = research(job, profile, page_text) if research else None
         if data and data["legitimacy"] == "suspicious":
             print(f"[Jobs] dropped {job.title} @ {job.company}: looks suspicious ({'; '.join(data['flags'])})")
             continue
         out.append((job, a, {"link_state": state, "link_note": note, "research": data}))
+    out.sort(key=lambda t: t[1].score, reverse=True)
     return out
 
 
@@ -111,7 +121,7 @@ def main() -> int:
     if client:
         from .research import research_lead
         research = lambda j, p, text: research_lead(client, models, j, p, text)
-    leads = finalize_leads(candidates, args.limit, profile, verify=verify, research=research)
+    leads = finalize_leads(candidates, args.limit, profile, verify=verify, research=research, min_score=args.min_score)
     print(f"[Jobs] fetched={len(jobs)} passed_filters={passed} new_leads={len(leads)}")
     for job, a, extra in leads:
         r = extra.get("research") or {}
