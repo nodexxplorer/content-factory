@@ -51,7 +51,7 @@ Create a complete multi-platform content asset pack from this seed:
 - Core Thesis Angle: {core_thesis}
 {hashtag_block}
 Deliverables required in the structured JSON output:
-1. An 8-slide carousel deck (Slide 1 = cover hook, Slides 2-7 = progressive breakdown, Slide 8 = synthesis & engagement prompt).
+1. An 8-slide carousel deck (Slide 1 = cover hook, Slides 2-7 = progressive breakdown, Slide 8 = synthesis & engagement prompt). Give every slide an `image_prompt`: a single concrete visual metaphor for that slide's idea, so the 8 pictures tell the story in order. Describe the picture only, with no text, letters, numbers or logos in it.
 2. A flagship LinkedIn post (1,200 to 1,500 characters) designed to accompany the PDF carousel, structured with short 1 to 2 sentence paragraphs for dwell time, zero external links in the body, zero em-dashes, and 3 to 5 CamelCase hashtags on the final line.
 3. An Instagram caption tailored for the 8-slide visual carousel, letting the creator's expressive, human storytelling voice shine through, ending with 5 to 8 CamelCase hashtags.
 4. A 3-to-4 tweet X thread distilling the sharpest takeaways (1 to 2 relevant hashtags max on the final tweet only).

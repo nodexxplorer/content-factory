@@ -212,17 +212,31 @@ body {
 .slide--split .visual {
   right: 0;
   top: 0;
-  width: 51%;
-  height: 100%;
+  bottom: auto;
+  width: 46%;
+  height: calc(100% - 130px);
+}
+
+/* The panel stops above the footer, and the header label sits on the image. */
+.slide--split .header-meta {
+  color: #fff;
+  position: relative;
+  z-index: 3;
+  text-shadow: 0 1px 8px rgba(0,0,0,.45);
 }
 
 .slide--split .main {
-  max-width: 490px;
-  padding-right: 25px;
+  max-width: 440px;
+  padding-right: 0;
 }
 
 .slide--split .headline {
-  font-size: 64px;
+  font-size: 60px;
+}
+
+.slide--cover.slide--split .headline {
+  font-size: 68px;
+  max-width: 440px;
 }
 
 /* Full-bleed image */
@@ -503,6 +517,7 @@ body {
 
 {% set theme = slide.theme|default('light') %}
 {% set layout = slide.layout|default('split') %}
+{% if layout in ['split', 'image'] and not slide.image_uri %}{% set layout = 'statement' %}{% endif %}
 {% set is_last = loop.last or slide.slide_type == 'cta' %}
 
 <section class="slide slide--{{ theme }} slide--{{ layout }}{% if is_last %} slide--cta{% elif slide.slide_type == 'cover' %} slide--cover{% endif %}">
