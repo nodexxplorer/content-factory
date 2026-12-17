@@ -51,25 +51,36 @@ with tab_copy:
     with col2:
         st.subheader("Instagram Caption")
         ig_file = selected_folder / "03_instagram_caption.txt"
-        ig_text = st.text_area("Instagram Draft", value=ig_file.read_text(encoding="utf-8"), height=320)
+        ig_default = ig_file.read_text(encoding="utf-8")
+        ig_text = st.text_area("Instagram Draft", value=ig_default, height=220)
+
+        st.subheader("Facebook Page Post")
+        fb_file = selected_folder / "06_facebook_post.txt"
+        fb_default = fb_file.read_text(encoding="utf-8") if fb_file.exists() else ig_default
+        fb_text = st.text_area("Facebook Draft", value=fb_default, height=220)
 
         st.subheader("Actions")
         if st.button("Save Edits to Disk", type="secondary"):
             li_file.write_text(li_text, encoding="utf-8")
             ig_file.write_text(ig_text, encoding="utf-8")
+            fb_file.write_text(fb_text, encoding="utf-8")
             x_file.write_text(x_text, encoding="utf-8")
             st.success("All text edits saved.")
 
         if st.button("Publish Now to Configured Platforms", type="primary"):
             tweets = [t.strip() for t in x_text.split("---") if t.strip()]
+            slide_dir = selected_folder / "03_instagram_slides"
+            local_slides = sorted(slide_dir.glob("slide_*.jpg")) or sorted(slide_dir.glob("slide_*.png"))
             payload = {
                 "folder": selected_folder.name,
                 "hook_title": pack_data.get("hook_title"),
                 "linkedin_post": li_text,
                 "instagram_caption": ig_text,
+                "facebook_post": fb_text,
                 "x_thread": tweets,
                 "pdf_path": str(pdf_file.resolve()),
                 "slide_direct_urls": [],
+                "slide_paths": [str(p.resolve()) for p in local_slides],
             }
             res = dispatch_asset_everywhere(payload)
             st.json(res)

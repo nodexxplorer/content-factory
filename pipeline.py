@@ -24,7 +24,7 @@ from sheets_sync import (
     mark_staging_row_published,
     STAGING_TAB,
 )
-from telegram_notifier import send_drafts_ready
+from telegram_notifier import send_drafts_ready, process_telegram_approvals
 from social_publisher import dispatch_asset_everywhere
 from config import AUTHOR_HANDLE, AUTHOR_NAME, PILLAR_ROTATION_ORDER
 
@@ -266,20 +266,21 @@ def _get_last_processed_pillar(use_local: bool = False) -> str:
     """Read the most recent pillar from Staging_Review_Hub so daily rotation never repeats back-to-back."""
     if use_local:
         return ""
-    sheet_id = os.getenv("GOOGLE_SHEET_ID", "").strip()
-    sa_path = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-    if not sheet_id or not sa_path or not os.path.exists(sa_path):
-        return ""
     try:
-        import gspread
+        from sheets_sync import _find_col, _normalize_key, _open_spreadsheet, _staging_tab
 
-        gc = gspread.service_account(filename=sa_path)
-        ws = gc.open_by_key(sheet_id).worksheet(STAGING_TAB)
-        records = ws.get_all_records()
-        for row in reversed(records):
-            pillar = _get_field(row, "pillar", "Pillar")
-            if pillar:
-                return pillar
+        sh = _open_spreadsheet()
+        ws = _staging_tab(sh)
+        all_values = ws.get_all_values()
+        if len(all_values) < 2:
+            return ""
+        norm_headers = [_normalize_key(h) for h in all_values[0]]
+        pillar_col = _find_col(norm_headers, "pillar", "category", "content_pillar")
+        if pillar_col is None:
+            return ""
+        for row in reversed(all_values[1:]):
+            if pillar_col < len(row) and row[pillar_col].strip():
+                return row[pillar_col].strip()
     except Exception:
         return ""
     return ""
@@ -287,25 +288,28 @@ def _get_last_processed_pillar(use_local: bool = False) -> str:
 
 def select_rotated_seeds(queued_seeds: list, last_pillar: str = "", limit: int = 1) -> list:
     """
-    Select up to `limit` queued seeds while rotating round-robin across pillars
-    starting after `last_pillar`.
+    Select up to `limit` queued seeds while rotating round-robin across the full
+    configured pillar order starting after `last_pillar`, even if `last_pillar`
+    has no candidates in `queued_seeds`.
     """
     if not queued_seeds or limit <= 0:
         return []
 
     buckets: dict[str, list] = {}
     for seed in queued_seeds:
-        pillar = _get_field(seed, "pillar", "Pillar", "category", "Category") or "General"
+        pillar = _get_field(seed, "pillar", "Pillar", "category", "Category", "content_pillar") or "General"
         buckets.setdefault(pillar, []).append(seed)
 
-    ordered_pillars = [p for p in PILLAR_ROTATION_ORDER if p in buckets]
+    full_order = list(PILLAR_ROTATION_ORDER)
     for p in buckets:
-        if p not in ordered_pillars:
-            ordered_pillars.append(p)
+        if p not in full_order:
+            full_order.append(p)
 
-    if last_pillar in ordered_pillars:
-        start_idx = (ordered_pillars.index(last_pillar) + 1) % len(ordered_pillars)
-        ordered_pillars = ordered_pillars[start_idx:] + ordered_pillars[:start_idx]
+    if last_pillar in full_order:
+        start_idx = (full_order.index(last_pillar) + 1) % len(full_order)
+        full_order = full_order[start_idx:] + full_order[:start_idx]
+
+    ordered_pillars = [p for p in full_order if p in buckets]
 
     selected = []
     while len(selected) < limit and any(buckets.values()):
@@ -376,6 +380,9 @@ def _resolve_pdf_for_publish(pdf_ref: str) -> str:
 
 
 def process_approved_sheet_rows():
+    tg_actions = process_telegram_approvals()
+    if tg_actions["approved"] or tg_actions["skipped"]:
+        print(f"[Telegram] Processed approvals: {tg_actions}")
     approved_rows = fetch_approved_staging_rows()
     if not approved_rows:
         print("[Publish Gate] No rows marked 'Approved' in Staging_Review_Hub.")
@@ -392,6 +399,7 @@ def process_approved_sheet_rows():
             "hook_title": item["hook_title"],
             "linkedin_post": item["linkedin_post"],
             "instagram_caption": item["instagram_caption"],
+            "facebook_post": item.get("facebook_post", ""),
             "x_thread": item["x_thread"],
             "pdf_path": local_pdf,
             "pdf_url": item["pdf_ref"] if item["pdf_ref"].startswith("http") else "",
@@ -419,7 +427,22 @@ def main():
     parser.add_argument("--publish-approved-only", action="store_true", help="Only publish rows marked Approved in Sheet")
     parser.add_argument("--promote-only", action="store_true", help="Promote 1 Scripted row in Topic_Queue to Queued and exit")
     parser.add_argument("--brainstorm-only", action="store_true", help="Refill Scripted backlog if below threshold and exit")
+    parser.add_argument("--check-auth", action="store_true", help="Verify configured API tokens/connections (read-only) and exit")
     args = parser.parse_args()
+
+    if args.check_auth:
+        from health_check import check_auth_health
+
+        summary = check_auth_health()
+        has_error = False
+        for name, info in summary.items():
+            status = info["status"].upper()
+            if info["status"] == "error":
+                has_error = True
+            print(f"[{status:7}] {name:14} -> {info['detail']}")
+        if has_error:
+            raise SystemExit(1)
+        return
 
     if args.promote_only:
         promote_next_scripted_seed()
