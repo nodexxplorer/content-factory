@@ -19,6 +19,14 @@ class CarouselSlide(BaseModel):
     key_takeaway: str = Field(
         description="One highlighted synthesis line or rule of thumb (max 14 words)."
     )
+    image_prompt: str = Field(
+        default="",
+        description=(
+            "Prompt for the slide's illustration (20-40 words): one concrete visual metaphor for this "
+            "slide's idea (objects, scene, composition). Describe only the picture. No text, letters, "
+            "numbers, logos, code or UI screenshots in the image."
+        ),
+    )
 
 
 class ContentAssetPack(BaseModel):

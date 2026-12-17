@@ -3,6 +3,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 from playwright.sync_api import sync_playwright
 from schemas import ContentAssetPack
+from image_gen import generate_slide_images
 from config import AUTHOR_HANDLE, AUTHOR_NAME, AUTHOR_TAGLINE, DEFAULT_PILLAR
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -39,6 +40,7 @@ def render_pack_to_disk(
     base_output_dir: str = "output",
     author_name: str = AUTHOR_NAME,
     author_handle: str = AUTHOR_HANDLE,
+    client=None,
 ) -> dict:
     week = seed.get("target_week", "2026-W51")
     seed_id = seed.get("seed_id", "SEED")
@@ -74,6 +76,14 @@ def render_pack_to_disk(
     logo_dark_uri = _load_logo_data_uri("nx-logo-black.png")
 
     slides_dicts = [s.model_dump() for s in pack.carousel_slides]
+
+    # Per-slide illustrations. Any slide whose image fails falls back to a text layout.
+    images_dir = out_dir / "05_slide_images"
+    image_uris = generate_slide_images(client, slides_dicts, seed.get("pillar", DEFAULT_PILLAR), images_dir)
+    for s_dict, uri in zip(slides_dicts, image_uris):
+        if uri:
+            s_dict["image_uri"] = uri
+            s_dict["image_alt"] = s_dict.get("headline", "")
     full_html = template.render(
         slides=slides_dicts,
         pillar=seed.get("pillar", DEFAULT_PILLAR),
