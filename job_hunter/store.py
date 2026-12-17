@@ -14,6 +14,7 @@ LEAD_HEADERS = [
     # Filled by later phases (company research and drafts):
     "Company_Summary", "Contact_Name", "Contact_Email", "Contact_URL",
     "LinkedIn_DM", "Email_Subject", "Email_Body", "Follow_Up_On", "Notes",
+    "LinkedIn_Note", "Follow_Up_Message",
 ]
 RUN_HEADERS = ["Run_At", "Mode", "Fetched", "Passed_Filters", "New_Leads", "Source_Errors"]
 
@@ -42,6 +43,8 @@ def _notes(extra: dict) -> str:
     parts.append("Legitimacy: " + (r.get("legitimacy") or "not researched"))
     if r.get("flags"):
         parts.append("Flags: " + "; ".join(r["flags"]))
+    if extra.get("draft_problems"):
+        parts.append("Draft not written: " + "; ".join(extra["draft_problems"][:3]))
     parts.append("Link: " + (extra.get("link_note") or "not checked"))
     return " | ".join(parts)
 
@@ -49,12 +52,17 @@ def _notes(extra: dict) -> str:
 def lead_row(job: Job, a: Assessment, extra: dict | None = None) -> list[str]:
     extra = extra or {}
     r = extra.get("research") or {}
+    d = extra.get("drafts") or {}
     row = {h: "" for h in LEAD_HEADERS}
     row.update({
         "Job_ID": job.job_id, "Found_At": utcnow().strftime("%Y-%m-%d %H:%M"), "Source": job.source,
         "Title": job.title, "Company": job.company, "Location": job.location,
         "Employment_Type": job.employment_type, "Category": a.category, "Score": str(a.score),
-        "Band": a.band, "Why_It_Matches": "; ".join(a.reasons), "Job_URL": job.url, "Status": "New",
+        "Band": a.band, "Why_It_Matches": "; ".join(a.reasons), "Job_URL": job.url,
+        "Status": "Drafted" if d else "New",
+        "LinkedIn_Note": d.get("linkedin_note", ""), "LinkedIn_DM": d.get("linkedin_dm", ""),
+        "Email_Subject": d.get("email_subject", ""), "Email_Body": d.get("email_body", ""),
+        "Follow_Up_Message": d.get("follow_up", ""),
         "Follow_Up_On": (utcnow() + timedelta(days=7)).strftime("%Y-%m-%d"),
         "Company_Summary": (r.get("summary", "") + (" Why apply: " + r["why_apply"] if r.get("why_apply") else "")).strip(),
         "Contact_Name": r.get("contact_name", ""), "Contact_Email": r.get("contact_email", ""),

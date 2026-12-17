@@ -35,3 +35,28 @@ def ask_json(client, models: list[str], prompt: str, expect: str = "object", gro
             first = str(exc).splitlines()[0][:140] if str(exc) else type(exc).__name__
             print(f"[Jobs] Gemini call failed on {model}: {first}")
     return None
+
+
+EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
+
+
+def candidate_models(client) -> list[str]:
+    """Flash text models, newest first. A configured GEMINI_MODEL is tried first.
+    Same rules as the content pipeline, without importing its heavy modules."""
+    import os
+
+    configured = os.getenv("GEMINI_MODEL", "").strip()
+    names = [
+        m.name.replace("models/", "")
+        for m in client.models.list()
+        if "generateContent" in (m.supported_actions or [])
+        and "flash" in m.name.lower()
+        and not any(w in m.name.lower() for w in EXCLUDED_KEYWORDS)
+    ]
+    ranked = sorted([m for m in names if "lite" not in m.lower()], reverse=True) + \
+        sorted([m for m in names if "lite" in m.lower()], reverse=True)
+    if configured:
+        return [configured] + [m for m in ranked if m != configured]
+    if not ranked:
+        raise RuntimeError("No eligible Gemini Flash models found on this API key.")
+    return ranked

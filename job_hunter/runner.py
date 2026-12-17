@@ -41,6 +41,14 @@ def select_leads(jobs: list[Job], profile: dict, known_ids: set[str], limit: int
     return scored[:limit], passed
 
 
+def add_drafts(leads, writer):
+    """Attach outreach drafts to each lead. `writer(job, research)` returns (drafts, problems)."""
+    for job, a, extra in leads:
+        drafts, problems = writer(job, extra.get("research"))
+        extra["drafts"], extra["draft_problems"] = drafts, problems
+    return leads
+
+
 def finalize_leads(candidates, limit, profile, verify=check_listing, research=None, min_score=C.MIN_SCORE):
     """Check each candidate's link, re-score it with the page text, research it, and drop
     dead, low-scoring or suspicious ones. Returns (job, assessment, extra), best first."""
@@ -75,9 +83,9 @@ def _gemini():
         return None, []
     try:
         from google import genai
-        from pipeline import get_candidate_models
+        from .gemini_util import candidate_models
         client = genai.Client(api_key=key)
-        return client, get_candidate_models(client)
+        return client, candidate_models(client)
     except Exception as exc:
         print(f"[Jobs] Gemini unavailable, continuing without it: {str(exc).splitlines()[0][:140]}")
         return None, []
@@ -122,18 +130,30 @@ def main() -> int:
         from .research import research_lead
         research = lambda j, p, text: research_lead(client, models, j, p, text)
     leads = finalize_leads(candidates, args.limit, profile, verify=verify, research=research, min_score=args.min_score)
+    if client:
+        from .drafts import write_drafts
+        add_drafts(leads, lambda j, r: write_drafts(client, models, j, r, profile))
     print(f"[Jobs] fetched={len(jobs)} passed_filters={passed} new_leads={len(leads)}")
     for job, a, extra in leads:
         r = extra.get("research") or {}
         print(f"  {a.score:>3} {a.band:<9} {job.title} @ {job.company}  ({a.category})  [{extra['link_note']}]\n      {job.url}")
         if r.get("summary"):
             print(f"      {r['summary']}")
+        if extra.get("drafts"):
+            print(f"      LinkedIn note: {extra['drafts']['linkedin_note']}")
+        elif extra.get("draft_problems"):
+            print(f"      (no draft: {'; '.join(extra['draft_problems'][:2])})")
 
     if not args.dry_run:
         store.append_leads(leads)
         store.log_run("discover", len(jobs), passed, len(leads), errors)
+        from . import notify
+        notify.send_digest(leads, errors)
     if errors and not jobs:
         print("[Jobs] Every source failed. Check the network and the source errors above.")
+        if not args.dry_run:
+            from . import notify
+            notify.send_alert("Every job source failed in this run: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
         return 1
     return 0
 
