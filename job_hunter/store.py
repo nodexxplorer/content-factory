@@ -30,7 +30,25 @@ def existing_job_ids() -> set[str]:
     return {v.strip() for v in leads.col_values(1)[1:] if v.strip()}
 
 
-def lead_row(job: Job, a: Assessment) -> list[str]:
+def _notes(extra: dict) -> str:
+    r = extra.get("research") or {}
+    parts = []
+    if r.get("requirements"):
+        parts.append("Requirements: " + "; ".join(r["requirements"]))
+    if r.get("match_notes"):
+        parts.append("Fit: " + r["match_notes"])
+    if r.get("tech"):
+        parts.append("Tech: " + ", ".join(r["tech"]))
+    parts.append("Legitimacy: " + (r.get("legitimacy") or "not researched"))
+    if r.get("flags"):
+        parts.append("Flags: " + "; ".join(r["flags"]))
+    parts.append("Link: " + (extra.get("link_note") or "not checked"))
+    return " | ".join(parts)
+
+
+def lead_row(job: Job, a: Assessment, extra: dict | None = None) -> list[str]:
+    extra = extra or {}
+    r = extra.get("research") or {}
     row = {h: "" for h in LEAD_HEADERS}
     row.update({
         "Job_ID": job.job_id, "Found_At": utcnow().strftime("%Y-%m-%d %H:%M"), "Source": job.source,
@@ -38,16 +56,20 @@ def lead_row(job: Job, a: Assessment) -> list[str]:
         "Employment_Type": job.employment_type, "Category": a.category, "Score": str(a.score),
         "Band": a.band, "Why_It_Matches": "; ".join(a.reasons), "Job_URL": job.url, "Status": "New",
         "Follow_Up_On": (utcnow() + timedelta(days=7)).strftime("%Y-%m-%d"),
+        "Company_Summary": (r.get("summary", "") + (" Why apply: " + r["why_apply"] if r.get("why_apply") else "")).strip(),
+        "Contact_Name": r.get("contact_name", ""), "Contact_Email": r.get("contact_email", ""),
+        "Contact_URL": r.get("contact_url", ""), "Notes": _notes(extra),
     })
     return [row[h] for h in LEAD_HEADERS]
 
 
-def append_leads(pairs: list[tuple[Job, Assessment]]) -> int:
-    if not pairs:
+def append_leads(items: list[tuple]) -> int:
+    """items are (job, assessment) or (job, assessment, extra)."""
+    if not items:
         return 0
     leads, _ = _tabs()
-    leads.append_rows([lead_row(j, a) for j, a in pairs], value_input_option="USER_ENTERED")
-    return len(pairs)
+    leads.append_rows([lead_row(*it) for it in items], value_input_option="USER_ENTERED")
+    return len(items)
 
 
 def log_run(mode: str, fetched: int, passed: int, new: int, errors: dict[str, str]) -> None:
