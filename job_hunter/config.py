@@ -9,6 +9,11 @@ STRONG_SCORE = 80
 
 JOB_LEADS_TAB = "Job_Leads"
 JOB_RUNS_TAB = "Job_Runs"
+SENT_LOG_TAB = "Sent_Log"
+
+# Outreach safety limits.
+MAX_EMAILS_PER_DAY = int(os.getenv("JOB_MAX_EMAILS_PER_DAY", "").strip() or 5)
+SAME_RECIPIENT_COOLDOWN_DAYS = 30
 
 # Role families. A title that hits any keyword belongs to that family.
 ROLE_FAMILIES: dict[str, list[str]] = {

@@ -66,3 +66,9 @@ def send_digest(leads: list[tuple], errors: dict[str, str] | None = None) -> boo
 
 def send_alert(text: str) -> bool:
     return _send(f"<b>Job Hunter</b>\n{html.escape(text)[:LIMIT]}")
+
+
+def send_html(text: str) -> bool:
+    """Send an already-escaped HTML message (split if it is too long)."""
+    parts = [text[i:i + LIMIT] for i in range(0, len(text), LIMIT)] or [text]
+    return all([_send(p) for p in parts])

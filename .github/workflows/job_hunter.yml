@@ -66,6 +66,24 @@ jobs:
             python -m job_hunter.runner
           fi
 
+      - name: Send approved outreach and follow-up reminders
+        if: ${{ !cancelled() }}
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: service_account.json
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OUTREACH_EMAIL: ${{ secrets.OUTREACH_EMAIL }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          JOB_MAX_EMAILS_PER_DAY: ${{ secrets.JOB_MAX_EMAILS_PER_DAY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m job_hunter.outreach --dry-run
+          else
+            python -m job_hunter.outreach
+          fi
+
       - name: Tell me on Telegram if the run failed
         if: failure()
         env:

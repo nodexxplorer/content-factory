@@ -14,8 +14,9 @@ LEAD_HEADERS = [
     # Filled by later phases (company research and drafts):
     "Company_Summary", "Contact_Name", "Contact_Email", "Contact_URL",
     "LinkedIn_DM", "Email_Subject", "Email_Body", "Follow_Up_On", "Notes",
-    "LinkedIn_Note", "Follow_Up_Message",
+    "LinkedIn_Note", "Follow_Up_Message", "Sent_At", "Last_Reminder",
 ]
+SENT_HEADERS = ["Sent_At", "Job_ID", "Kind", "To", "Subject", "Message_ID", "Result"]
 RUN_HEADERS = ["Run_At", "Mode", "Fetched", "Passed_Filters", "New_Leads", "Source_Errors"]
 
 # Status values: New -> Drafted -> Approved -> Sent / Applied / Replied, or Skipped.
@@ -84,3 +85,45 @@ def log_run(mode: str, fetched: int, passed: int, new: int, errors: dict[str, st
     _, runs = _tabs()
     err = "; ".join(f"{k}: {v}" for k, v in errors.items())
     runs.append_row([utcnow().strftime("%Y-%m-%d %H:%M"), mode, fetched, passed, new, err], value_input_option="USER_ENTERED")
+
+
+class SheetRepo:
+    """Everything outreach.py needs from the sheet. Opens the spreadsheet once per run."""
+
+    def __init__(self):
+        sh = _open_spreadsheet()
+        self.leads = _get_or_create_tab(sh, C.JOB_LEADS_TAB, LEAD_HEADERS)
+        self.sent = _get_or_create_tab(sh, C.SENT_LOG_TAB, SENT_HEADERS)
+        self.header = self.leads.row_values(1)
+
+    def read_leads(self) -> list[dict]:
+        values = self.leads.get_all_values()
+        out = []
+        for i, row in enumerate(values[1:], start=2):
+            rec = {h: (row[j] if j < len(row) else "") for j, h in enumerate(self.header)}
+            if rec.get("Job_ID"):
+                rec["_row"] = i
+                out.append(rec)
+        return out
+
+    def update_lead(self, row: int, fields: dict) -> None:
+        import gspread
+
+        cells = []
+        for key, val in fields.items():
+            if key not in self.header:
+                print(f"[Sheets] Column '{key}' is missing in {C.JOB_LEADS_TAB}; delete the tab once so it is recreated.")
+                continue
+            cells.append(gspread.Cell(row, self.header.index(key) + 1, val))
+        if cells:
+            self.leads.update_cells(cells, value_input_option="USER_ENTERED")
+
+    def sent_rows(self) -> list[dict]:
+        values = self.sent.get_all_values()
+        if not values:
+            return []
+        head = values[0]
+        return [{h: (r[j] if j < len(r) else "") for j, h in enumerate(head)} for r in values[1:]]
+
+    def append_sent(self, rec: dict) -> None:
+        self.sent.append_row([rec.get(h, "") for h in SENT_HEADERS], value_input_option="USER_ENTERED")

@@ -49,6 +49,11 @@ streamlit run app.py
 - Facts used in drafts come only from `job_hunter/profile.toml`. Keep it accurate.
 - Try it safely: `python -m job_hunter.runner --dry-run` (add `--no-ai` to skip Gemini).
 - The scheduled workflow is `.github/workflows/job_hunter.yml` (08:00 and 16:00 Lagos time). A manual run defaults to a dry run.
+- **Sending is your call.** In the `Job_Leads` tab, set `Status` to `Approved` and the drafted email goes to the verified `Contact_Email` at the next run (08:00 or 16:00 Lagos). Set `Follow_Up_Approved` to send the follow-up in the same email thread. LinkedIn messages are never sent by the code: copy them yourself.
+- Safety limits: at most 5 emails a day (`JOB_MAX_EMAILS_PER_DAY`), no address emailed twice within 30 days, no sending to a missing or `no-reply` address, and nothing with a `[placeholder]` in it. Rows it can't send are set to `Manual` with the reason in `Notes`. A failed send becomes `Send_Failed`; set it back to `Approved` to retry.
+- Every send is written to the `Sent_Log` tab. When a follow-up falls due you get a Telegram reminder with the text, once a day.
+- Needs two secrets: `OUTREACH_EMAIL` (your Gmail address) and `GMAIL_APP_PASSWORD` (Google Account, Security, 2-Step Verification, App passwords).
+- Status values: New, Drafted, Approved, Sent, Follow_Up_Approved, Followed_Up, Replied, Applied, Skipped, Manual, Send_Failed. Replies are not detected automatically, so mark `Replied` yourself to stop reminders.
 - Optional settings: `JOB_MAX_NEW_LEADS` (10), `JOB_MIN_SCORE` (60), `JOB_SEARCH_QUERIES` (4), `OUTREACH_EMAIL` (added to email signatures).
 
 ## Slide Images
