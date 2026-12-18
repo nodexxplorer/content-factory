@@ -1,0 +1,72 @@
+# Facts the job drafts are allowed to use. Gemini may use ONLY what is in this file.
+# Review every line. Delete anything untrue, add anything missing. Never put a phone
+# number or other private details here: this repo is public.
+
+[candidate]
+name = "Fortune Divinewill"
+handle = "nodexxplorer"
+location = "Uyo, Akwa Ibom, Nigeria"
+summary = "Computer Engineering graduate who builds full-stack web apps and AI-powered tools."
+education = "B.Eng Computer Engineering, University of Uyo (2020-2026)"
+languages = ["English"]
+
+[links]
+github = "https://github.com/nodexxplorer"
+portfolio = ""   # TODO: put the live portfolio URL here once the portfolio is updated
+cv = ""          # TODO: put the CV link here once the CV is ready
+x = "https://x.com/nodexxplorer"
+
+[skills]
+core = ["HTML", "CSS", "JavaScript", "TypeScript", "React", "Next.js", "Tailwind CSS", "Python", "FastAPI"]
+also = ["Go", "Supabase", "GraphQL", "React Native", "Expo", "Gemini API", "machine learning", "REST APIs"]
+
+[roles]
+# Used for matching, from your decisions: balanced across these.
+primary = ["Frontend Developer", "Web Developer"]
+secondary = ["Full-Stack Developer", "AI/ML Engineer", "Web3 Developer", "Technical Content", "Community"]
+levels = ["internship", "junior", "entry-level"]
+engagement = ["full-time", "part-time", "freelance", "internship"]
+
+[[projects]]
+name = "ACES Zone"
+what = "Final-year project: a full-stack departmental academic management platform."
+stack = "Go backend, TypeScript frontend, Supabase"
+proof = "OAuth/OpenID Connect student login, server-side route gating, separate staff login path."
+
+[[projects]]
+name = "clipX"
+what = "Streaming platform."
+stack = "Next.js, FastAPI/GraphQL, Expo React Native"
+proof = "Went through two full security audits; added httpOnly cookies, Argon2, refresh token rotation and account lockout."
+
+[[projects]]
+name = "AWS Cloud Club UniUyo platform"
+what = "Platform for the university's AWS Cloud Club."
+stack = "Next.js 14, FastAPI, Supabase"
+proof = "Events, registrations, QR check-in, announcements and an admin dashboard."
+
+[[projects]]
+name = "QR attendance system"
+what = "University attendance system rebuilt from scratch."
+stack = "FastAPI, Supabase, Next.js"
+proof = "HMAC-signed QR codes."
+
+[[projects]]
+name = "MitaX_bot"
+what = "AI chatbot for Mita School, built end to end."
+stack = "Python/FastAPI, Gemini, Supabase"
+proof = "Works across WhatsApp, Instagram, Facebook Messenger and web chat."
+
+[[projects]]
+name = "Savaye"
+what = "Website for a relationship-education nonprofit."
+stack = "React, TypeScript, Tailwind"
+proof = "Built scroll-driven UI components."
+
+[[experience]]
+role = "Partnerships and Events Management Lead"
+org = "AWS Cloud Club, University of Uyo"
+
+[[experience]]
+role = "Tech Talent Training (frontend web development)"
+org = "Mita School"

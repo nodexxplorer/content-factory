@@ -1,0 +1,102 @@
+name: Job Hunter
+
+on:
+  schedule:
+    - cron: "0 7 * * *"   # 08:00 Lagos
+    - cron: "0 15 * * *"  # 16:00 Lagos
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: print leads, do not write to the sheet or Telegram"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: job-hunter
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Write Google Service Account credentials from Secret
+        env:
+          SA_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$SA_JSON" ]; then
+            printf '%s' "$SA_JSON" > service_account.json
+          fi
+
+      - name: Run Job Hunter
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: service_account.json
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OUTREACH_EMAIL: ${{ secrets.OUTREACH_EMAIL }}
+          JOB_MAX_NEW_LEADS: ${{ secrets.JOB_MAX_NEW_LEADS }}
+          JOB_MIN_SCORE: ${{ secrets.JOB_MIN_SCORE }}
+          JOB_SEARCH_QUERIES: ${{ secrets.JOB_SEARCH_QUERIES }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m job_hunter.runner --dry-run
+          else
+            python -m job_hunter.runner
+          fi
+
+      - name: Send approved outreach and follow-up reminders
+        if: ${{ !cancelled() }}
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: service_account.json
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OUTREACH_EMAIL: ${{ secrets.OUTREACH_EMAIL }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          JOB_MAX_EMAILS_PER_DAY: ${{ secrets.JOB_MAX_EMAILS_PER_DAY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m job_hunter.outreach --dry-run
+          else
+            python -m job_hunter.outreach
+          fi
+
+      - name: Tell me on Telegram if the run failed
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=Job Hunter run failed. Details: ${RUN_URL}" > /dev/null
+          fi
+
+      - name: Clean up credentials
+        if: always()
+        run: rm -f service_account.json
