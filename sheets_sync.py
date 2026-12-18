@@ -22,6 +22,7 @@ DEFAULT_STAGING_HEADERS = [
     "Hook_Title",
     "LinkedIn_Post",
     "Instagram_Caption",
+    "Facebook_Post",
     "X_Thread",
     "PDF_Ref",
     "Approval_Status",
@@ -428,6 +429,7 @@ def push_generated_asset(
 
     norm_headers = [_normalize_key(h) for h in raw_headers]
     for req_norm, req_header, aliases in [
+        ("facebook_post", "Facebook_Post", {"facebook_post", "fb_post"}),
         ("slide_direct_urls", "Slide_Direct_URLs", {"slide_direct_urls", "slide_urls", "instagram_slides"}),
         ("published_date", "Published_Date", {"published_date", "publication_date", "published_at"}),
         ("platform_status", "Platform_Status", {"platform_status", "publish_results"}),

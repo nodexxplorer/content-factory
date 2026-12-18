@@ -46,8 +46,7 @@ def render_pack_to_disk(
     seed_id = seed.get("seed_id", "SEED")
     folder_name = f"{week}_{seed_id}_{pack.slug}"
     out_dir = Path(base_output_dir) / folder_name
-    ig_dir = out_dir / "03_instagram_slides"
-    ig_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Save structured JSON source of truth
     json_path = out_dir / "00_asset_pack.json"
@@ -60,6 +59,11 @@ def render_pack_to_disk(
     # 3. Save Instagram Caption
     ig_cap_path = out_dir / "03_instagram_caption.txt"
     ig_cap_path.write_text(pack.instagram_caption.strip() + "\n", encoding="utf-8")
+
+    # 4. Save Facebook Page Post
+    fb_post_path = out_dir / "06_facebook_post.txt"
+    fb_text = (getattr(pack, "facebook_post", "") or pack.instagram_caption).strip()
+    fb_post_path.write_text(fb_text + "\n", encoding="utf-8")
 
     # 4. Save X Thread
     x_path = out_dir / "04_x_thread.txt"
@@ -98,7 +102,6 @@ def render_pack_to_disk(
     )
 
     pdf_path = out_dir / "02_linkedin_carousel.pdf"
-    slide_files = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1080, "height": 1350})
@@ -110,35 +113,11 @@ def render_pack_to_disk(
             print_background=True,
             margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
         )
-
-        for s_dict in slides_dicts:
-            single_html = template.render(
-                slides=[s_dict],
-                pillar=seed.get("pillar", DEFAULT_PILLAR),
-                total_slides=len(slides_dicts),
-                author_name=author_name,
-                author_handle=author_handle,
-                author_tagline=AUTHOR_TAGLINE,
-                author_avatar_uri=avatar_uri,
-                logo_uri=logo_light_uri,
-                logo_light_uri=logo_light_uri,
-                logo_dark_uri=logo_dark_uri,
-            )
-            page.set_content(single_html, wait_until="networkidle")
-            jpg_path = ig_dir / f"slide_{s_dict['slide_number']:02d}.jpg"
-            page.screenshot(
-                path=str(jpg_path),
-                type="jpeg",
-                quality=92,
-                clip={"x": 0, "y": 0, "width": 1080, "height": 1350},
-            )
-            slide_files.append(str(jpg_path))
-
         browser.close()
 
     return {
         "folder": str(out_dir),
         "pdf_path": str(pdf_path),
-        "ig_slides_dir": str(ig_dir),
-        "slide_files": slide_files,
+        "facebook_path": str(fb_post_path),
+        "slide_files": [],
     }

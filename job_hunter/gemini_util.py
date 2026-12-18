@@ -19,12 +19,15 @@ def parse_json_block(text: str, expect: str):
     return data if isinstance(data, list if expect == "array" else dict) else None
 
 
-def ask_json(client, models: list[str], prompt: str, expect: str = "object", grounded: bool = True, tries: int = 2):
-    """Try up to `tries` models in order. Returns parsed JSON or None. Never raises."""
-    for model in models[:tries]:
+def ask_json(client, models: list[str], prompt: str, expect: str = "object", grounded: bool = True, tries: int | None = None):
+    """Try models in order (falling back to ungrounded if grounded hits quota). Returns parsed JSON or None."""
+    target_models = models if tries is None else models[:tries]
+    attempts = ([(m, True) for m in target_models[:3]] + [(m, False) for m in target_models]) if grounded else [(m, False) for m in target_models]
+
+    for model, use_search in attempts:
         try:
             cfg = types.GenerateContentConfig(
-                tools=[types.Tool(google_search=types.GoogleSearch())] if grounded else None,
+                tools=[types.Tool(google_search=types.GoogleSearch())] if use_search else None,
                 temperature=0.3,
             )
             resp = client.models.generate_content(model=model, contents=prompt, config=cfg)

@@ -109,15 +109,16 @@ def brainstorm_and_refill_backlog(
     existing_lower = {t.lower().strip() for t in snapshot["existing_topics"]}
     valid_pillars = {p.lower(): p for p in PILLAR_ROTATION_ORDER}
 
-    for model_name in candidate_models[:2]:
+    attempts = [(m, True) for m in candidate_models[:3]] + [(m, False) for m in candidate_models]
+    for model_name, use_search in attempts:
         try:
+            cfg_kwargs = {"temperature": 0.75}
+            if use_search:
+                cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
             resp = client.models.generate_content(
                 model=model_name,
                 contents=brainstorm_prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.75,
-                ),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             raw_text = (resp.text or "").strip()
             json_match = re.search(r"\[.*\]", raw_text, re.DOTALL)
@@ -177,15 +178,16 @@ def fetch_trending_hashtags(
         "like #FYP or #Viral, and reflect active conversations in this field."
     )
 
-    for model_name in candidate_models[:2]:
+    attempts = [(m, True) for m in candidate_models[:2]] + [(m, False) for m in candidate_models[:4]]
+    for model_name, use_search in attempts:
         try:
+            cfg_kwargs = {"temperature": 0.3}
+            if use_search:
+                cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
             resp = client.models.generate_content(
                 model=model_name,
                 contents=research_prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.3,
-                ),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             raw_text = (resp.text or "").strip()
             json_match = re.search(r"\{.*\}", raw_text, re.DOTALL)
@@ -231,7 +233,11 @@ def generate_content_pack(
                 )
                 return response.parsed, model_name
             except APIError as e:
-                if e.code in (429, 500, 502, 503, 504):
+                if e.code == 429:
+                    last_err = e
+                    print(f"[Model Fallback] {model_name} returned HTTP 429; switching model...")
+                    break
+                if e.code in (500, 502, 503, 504):
                     last_err = e
                     wait_sec = 4 * attempt
                     print(
@@ -517,6 +523,7 @@ def main():
                     "hook_title": pack.hook_title,
                     "linkedin_post": pack.linkedin_post,
                     "instagram_caption": pack.instagram_caption,
+                    "facebook_post": pack.facebook_post or pack.instagram_caption,
                     "x_thread": pack.x_thread,
                     "pdf_path": paths["pdf_path"],
                     "pdf_url": drive_info.get("pdf_view_url", ""),
