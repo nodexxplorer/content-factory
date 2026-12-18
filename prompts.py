@@ -73,4 +73,5 @@ Deliverables required in the structured JSON output:
 2. A flagship LinkedIn post (1,200 to 1,500 characters) designed to accompany the PDF carousel, structured with short 1 to 2 sentence paragraphs for dwell time, zero external links in the body, zero em-dashes, and 3 to 5 CamelCase hashtags on the final line.
 3. An Instagram caption tailored for the 8-slide visual carousel, letting the creator's expressive, human storytelling voice shine through, ending with 5 to 8 CamelCase hashtags.
 4. A 3-to-4 tweet X thread distilling the sharpest takeaways (1 to 2 relevant hashtags max on the final tweet only).
+5. A Facebook Page post (`facebook_post`, 100 to 180 words) with a clear opening hook, concrete takeaway, discussion question, and 2 to 4 relevant CamelCase hashtags.
 """

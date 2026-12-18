@@ -24,11 +24,10 @@ from sheets_sync import (
     push_generated_asset,
     fetch_approved_staging_rows,
     mark_staging_row_published,
-    set_staging_publish_result,
     STAGING_TAB,
 )
 from telegram_notifier import send_drafts_ready, process_telegram_approvals
-from social_publisher import dispatch_asset_everywhere
+from social_publisher import dispatch_asset_everywhere, summarize_dispatch_status
 from config import AUTHOR_HANDLE, AUTHOR_NAME, PILLAR_ROTATION_ORDER
 
 EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
@@ -118,15 +117,16 @@ def brainstorm_and_refill_backlog(
     existing_lower = {t.lower().strip() for t in snapshot["existing_topics"]}
     valid_pillars = {p.lower(): p for p in PILLAR_ROTATION_ORDER}
 
-    for model_name in candidate_models[:2]:
+    attempts = [(m, True) for m in candidate_models[:3]] + [(m, False) for m in candidate_models]
+    for model_name, use_search in attempts:
         try:
+            cfg_kwargs = {"temperature": 0.75}
+            if use_search:
+                cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
             resp = client.models.generate_content(
                 model=model_name,
                 contents=brainstorm_prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.75,
-                ),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             raw_text = (resp.text or "").strip()
             json_match = re.search(r"\[.*\]", raw_text, re.DOTALL)
@@ -186,15 +186,16 @@ def fetch_trending_hashtags(
         "like #FYP or #Viral, and reflect active conversations in this field."
     )
 
-    for model_name in candidate_models[:2]:
+    attempts = [(m, True) for m in candidate_models[:2]] + [(m, False) for m in candidate_models[:4]]
+    for model_name, use_search in attempts:
         try:
+            cfg_kwargs = {"temperature": 0.3}
+            if use_search:
+                cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
             resp = client.models.generate_content(
                 model=model_name,
                 contents=research_prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.3,
-                ),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             raw_text = (resp.text or "").strip()
             json_match = re.search(r"\{.*\}", raw_text, re.DOTALL)
@@ -240,7 +241,11 @@ def generate_content_pack(
                 )
                 return response.parsed, model_name
             except APIError as e:
-                if e.code in (429, 500, 502, 503, 504):
+                if e.code == 429:
+                    last_err = e
+                    print(f"[Model Fallback] {model_name} returned HTTP 429; switching model...")
+                    break
+                if e.code in (500, 502, 503, 504):
                     last_err = e
                     wait_sec = 4 * attempt
                     print(
@@ -421,47 +426,31 @@ def process_approved_sheet_rows():
             "slide_direct_urls": item.get("slide_direct_urls", []),
             "trending_hashtags": [],
         }
-        # Claim the row first so a crash or a parallel run can never post it twice.
+        # Claim the row first so a crash or an overlapping run can never post it twice.
         mark_staging_row_published(item["row_idx"], "Publishing")
         try:
-            dispatch_results = dispatch_asset_everywhere(payload)
+            existing_platforms = (item.get("platform_status") or {}).get("platforms")
+            dispatch_results = dispatch_asset_everywhere(payload, existing_platforms=existing_platforms)
         except Exception as exc:  # noqa: BLE001
-            mark_staging_row_published(item["row_idx"], "Publish Failed")
-            _safe_publish_note(item["row_idx"], f"crashed: {exc}")
-            _notify_telegram(f"Publish crashed for {item['asset_id']}: {exc}")
+            mark_staging_row_published(item["row_idx"], "Approved")
+            _notify_telegram(f"Publish crashed for {item['asset_id']}: {exc}. It stays Approved and will retry.")
             print(f"[Publish Gate] Dispatch crashed for {item['asset_id']}: {exc}")
             continue
-
-        summary = _summarize_dispatch(dispatch_results)
-        _safe_publish_note(item["row_idx"], summary)
-        any_published = any(
-            isinstance(res, dict) and res.get("status") in {"published", "sent"}
-            for res in dispatch_results.values()
-        )
-        if any_published:
-            mark_staging_row_published(item["row_idx"])
+        final_status, status_doc = summarize_dispatch_status(dispatch_results, asset_id=item["asset_id"])
+        if final_status == "Published":
+            mark_staging_row_published(item["row_idx"], "Published", platform_status=status_doc)
             update_topic_queue_status(item["seed_id"], new_status="Published")
-            print(f"[Publish Gate] Marked {item['asset_id']} as Published. {summary}")
+            print(f"[Publish Gate] Marked {item['asset_id']} as Published.")
+        elif final_status == "Partial":
+            mark_staging_row_published(item["row_idx"], "Partial", platform_status=status_doc)
+            print(f"[Publish Gate] Marked {item['asset_id']} as Partial; failed platforms will retry on next run.")
         else:
-            # Nothing went out: put it back so the next run retries.
-            mark_staging_row_published(item["row_idx"], "Approved")
-            print(f"[Publish Gate] Nothing published for {item['asset_id']}; left Approved for retry. {summary}")
-        _notify_telegram(f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}):\n{summary}")
-
-
-def _summarize_dispatch(results: dict) -> str:
-    parts = []
-    for name, res in results.items():
-        status = res.get("status", "?") if isinstance(res, dict) else "?"
-        parts.append(f"{name}: {status}")
-    return "; ".join(parts)
-
-
-def _safe_publish_note(row_idx: int, text: str) -> None:
-    try:
-        set_staging_publish_result(row_idx, text)
-    except Exception as exc:  # noqa: BLE001
-        print(f"[Publish Gate] Could not write Publish_Result: {exc}")
+            mark_staging_row_published(item["row_idx"], "Approved", platform_status=status_doc)
+            print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row kept Approved for retry.")
+        _notify_telegram(
+            f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}): {final_status}\n"
+            + "; ".join(f"{k}: {v.get('status','?') if isinstance(v, dict) else '?'}" for k, v in dispatch_results.items())
+        )
 
 
 def _notify_telegram(text: str) -> None:
@@ -574,6 +563,7 @@ def main():
                     "hook_title": pack.hook_title,
                     "linkedin_post": pack.linkedin_post,
                     "instagram_caption": pack.instagram_caption,
+                    "facebook_post": pack.facebook_post or pack.instagram_caption,
                     "x_thread": pack.x_thread,
                     "pdf_path": paths["pdf_path"],
                     "pdf_url": drive_info.get("pdf_view_url", ""),
@@ -581,12 +571,16 @@ def main():
                     "trending_hashtags": trending_tags.get("linkedin", []),
                 }
                 dispatch_results = dispatch_asset_everywhere(payload)
-                any_published = any(
-                    isinstance(res, dict) and res.get("status") in {"published", "sent"}
-                    for res in dispatch_results.values()
+                final_status, status_doc = summarize_dispatch_status(dispatch_results)
+                push_generated_asset(
+                    seed,
+                    pack,
+                    paths,
+                    drive_info,
+                    approval_status=final_status,
+                    use_local=args.local,
+                    platform_status=status_doc,
                 )
-                final_status = "Published" if any_published else "Publish Failed"
-                push_generated_asset(seed, pack, paths, drive_info, approval_status=final_status, use_local=args.local)
             else:
                 push_generated_asset(seed, pack, paths, drive_info, approval_status="Needs Review", use_local=args.local)
 

@@ -47,6 +47,13 @@ class ContentAssetPack(BaseModel):
             "lesson with human storytelling, plus 5-8 targeted hashtags at the bottom."
         )
     )
+    facebook_post: str = Field(
+        default="",
+        description=(
+            "Engaging Facebook Page post (100-180 words) with a clear opening hook, "
+            "practical takeaway, discussion prompt, and 2-4 relevant hashtags."
+        ),
+    )
     x_thread: List[str] = Field(
         description="3 to 4 punchy tweets (each under 260 characters) distilling the core thesis."
     )

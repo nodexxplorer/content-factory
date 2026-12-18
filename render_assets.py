@@ -65,6 +65,11 @@ def render_pack_to_disk(
     ig_cap_path = out_dir / "03_instagram_caption.txt"
     ig_cap_path.write_text(pack.instagram_caption.strip() + "\n", encoding="utf-8")
 
+    # 4. Save Facebook Page Post
+    fb_post_path = out_dir / "06_facebook_post.txt"
+    fb_text = (getattr(pack, "facebook_post", "") or pack.instagram_caption).strip()
+    fb_post_path.write_text(fb_text + "\n", encoding="utf-8")
+
     # 4. Save X Thread
     x_path = out_dir / "04_x_thread.txt"
     x_formatted = "\n\n---\n\n".join(
@@ -159,6 +164,7 @@ def render_pack_to_disk(
         "folder": str(out_dir),
         "template": chosen,
         "pdf_path": str(pdf_path),
+        "facebook_path": str(fb_post_path),
         "ig_slides_dir": str(ig_dir),
         "slide_files": slide_files,
     }
