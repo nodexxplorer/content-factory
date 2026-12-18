@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import requests
 import tempfile
 import time
 from dotenv import load_dotenv
@@ -9,6 +10,7 @@ from google import genai
 from google.genai import types
 from google.genai.errors import APIError
 
+from model_select import resolve_configured_model
 from prompts import SYSTEM_INSTRUCTION, build_generation_prompt
 from schemas import ContentAssetPack
 from render_assets import render_pack_to_disk
@@ -22,6 +24,7 @@ from sheets_sync import (
     push_generated_asset,
     fetch_approved_staging_rows,
     mark_staging_row_published,
+    set_staging_publish_result,
     STAGING_TAB,
 )
 from telegram_notifier import send_drafts_ready, process_telegram_approvals
@@ -33,19 +36,25 @@ EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
 
 def get_candidate_models(client: genai.Client) -> list[str]:
     configured = os.getenv("GEMINI_MODEL", "").strip()
-    models = [
-        m.name.replace("models/", "")
-        for m in client.models.list()
+    usable = [
+        m for m in client.models.list()
         if "generateContent" in (m.supported_actions or [])
-        and "flash" in m.name.lower()
-        and not any(word in m.name.lower() for word in EXCLUDED_KEYWORDS)
+    ]
+    all_ids = [m.name.replace("models/", "") for m in usable]
+    models = [
+        name for name in all_ids
+        if "flash" in name.lower() and not any(word in name.lower() for word in EXCLUDED_KEYWORDS)
     ]
     standard = sorted([m for m in models if "lite" not in m.lower()], reverse=True)
     lite = sorted([m for m in models if "lite" in m.lower()], reverse=True)
     ranked = standard + lite
 
     if configured:
-        return [configured] + [m for m in ranked if m != configured]
+        chosen, warning = resolve_configured_model(configured, all_ids)
+        if warning:
+            print(f"[Model] WARNING: {warning}")
+        elif chosen:
+            return [chosen] + [m for m in ranked if m != chosen]
     if not ranked:
         raise RuntimeError("No eligible text-generation Flash models found on this API key.")
     return ranked
@@ -240,10 +249,16 @@ def generate_content_pack(
                     )
                     time.sleep(wait_sec)
                     continue
+                if e.code in (400, 403, 404):
+                    # This model id is not usable with this key (or rejects the request): try the next one.
+                    last_err = e
+                    print(f"[Model Fallback] {model_name} returned HTTP {e.code} ({str(e)[:120]}). Trying the next model...")
+                    break
                 raise
-        print(f"[Model Fallback] Switching away from {model_name} after repeated transient errors...")
+        else:
+            print(f"[Model Fallback] Switching away from {model_name} after repeated transient errors...")
 
-    raise RuntimeError(f"All candidate Gemini models were temporarily unavailable. Last error: {last_err}")
+    raise RuntimeError(f"All candidate Gemini models failed. Last error: {last_err}")
 
 
 def _get_field(row, *keys, default=""):
@@ -406,7 +421,19 @@ def process_approved_sheet_rows():
             "slide_direct_urls": item.get("slide_direct_urls", []),
             "trending_hashtags": [],
         }
-        dispatch_results = dispatch_asset_everywhere(payload)
+        # Claim the row first so a crash or a parallel run can never post it twice.
+        mark_staging_row_published(item["row_idx"], "Publishing")
+        try:
+            dispatch_results = dispatch_asset_everywhere(payload)
+        except Exception as exc:  # noqa: BLE001
+            mark_staging_row_published(item["row_idx"], "Publish Failed")
+            _safe_publish_note(item["row_idx"], f"crashed: {exc}")
+            _notify_telegram(f"Publish crashed for {item['asset_id']}: {exc}")
+            print(f"[Publish Gate] Dispatch crashed for {item['asset_id']}: {exc}")
+            continue
+
+        summary = _summarize_dispatch(dispatch_results)
+        _safe_publish_note(item["row_idx"], summary)
         any_published = any(
             isinstance(res, dict) and res.get("status") in {"published", "sent"}
             for res in dispatch_results.values()
@@ -414,9 +441,41 @@ def process_approved_sheet_rows():
         if any_published:
             mark_staging_row_published(item["row_idx"])
             update_topic_queue_status(item["seed_id"], new_status="Published")
-            print(f"[Publish Gate] Marked {item['asset_id']} as Published.")
+            print(f"[Publish Gate] Marked {item['asset_id']} as Published. {summary}")
         else:
-            print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row left un-marked.")
+            # Nothing went out: put it back so the next run retries.
+            mark_staging_row_published(item["row_idx"], "Approved")
+            print(f"[Publish Gate] Nothing published for {item['asset_id']}; left Approved for retry. {summary}")
+        _notify_telegram(f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}):\n{summary}")
+
+
+def _summarize_dispatch(results: dict) -> str:
+    parts = []
+    for name, res in results.items():
+        status = res.get("status", "?") if isinstance(res, dict) else "?"
+        parts.append(f"{name}: {status}")
+    return "; ".join(parts)
+
+
+def _safe_publish_note(row_idx: int, text: str) -> None:
+    try:
+        set_staging_publish_result(row_idx, text)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Publish Gate] Could not write Publish_Result: {exc}")
+
+
+def _notify_telegram(text: str) -> None:
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat, "text": text[:4000]},
+            timeout=20,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Telegram] notify failed: {exc}")
 
 
 def main():

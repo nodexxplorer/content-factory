@@ -27,6 +27,7 @@ DEFAULT_STAGING_HEADERS = [
     "Approval_Status",
     "Slide_Direct_URLs",
     "Published_Date",
+    "Publish_Result",
 ]
 
 
@@ -547,6 +548,21 @@ def mark_staging_row_published(row_idx: int, status_text: str = "Published") -> 
     pub_date_col = _find_col(norm_headers, "published_date", "publication_date", "published_at")
     if pub_date_col is not None and status_text.strip().lower() == "published":
         ws.update_cell(row_idx, pub_date_col + 1, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+
+
+def set_staging_publish_result(row_idx: int, text: str) -> None:
+    """Write a short per-platform result note. Adds a Publish_Result column if the tab lacks one."""
+    sh = _open_spreadsheet()
+    ws = _staging_tab(sh)
+    headers = ws.row_values(1)
+    norm = [_normalize_key(h) for h in headers]
+    col = _find_col(norm, "publish_result")
+    if col is None:
+        col = len(headers)
+        if col + 1 > ws.col_count:
+            ws.add_cols(1)
+        ws.update_cell(1, col + 1, "Publish_Result")
+    ws.update_cell(row_idx, col + 1, text[:500])
 
 
 def update_staging_status_by_seed(seed_id: str, new_status: str = "Approved") -> bool:

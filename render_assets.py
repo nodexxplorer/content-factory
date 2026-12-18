@@ -34,6 +34,9 @@ def _load_logo_data_uri(filename: str) -> str:
     return f"data:image/png;base64,{encoded}"
 
 
+from template_select import DEFAULT_TEMPLATE, choose_template, template_file
+
+
 def render_pack_to_disk(
     pack: ContentAssetPack,
     seed: dict,
@@ -41,6 +44,7 @@ def render_pack_to_disk(
     author_name: str = AUTHOR_NAME,
     author_handle: str = AUTHOR_HANDLE,
     client=None,
+    template: str | None = None,
 ) -> dict:
     week = seed.get("target_week", "2026-W51")
     seed_id = seed.get("seed_id", "SEED")
@@ -70,74 +74,90 @@ def render_pack_to_disk(
 
     # 5. Render HTML -> Multi-page LinkedIn PDF + Instagram JPEGs (Instagram Graph API requires JPEG)
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)))
-    template = env.get_template("carousel_slide.html")
-    avatar_uri = _load_avatar_data_uri()
-    logo_light_uri = _load_logo_data_uri("nx-logo-white.png")
-    logo_dark_uri = _load_logo_data_uri("nx-logo-black.png")
-
+    chosen = template or choose_template(str(seed.get("seed_id", "")))
+    print(f"[Template] Using '{chosen}'")
     slides_dicts = [s.model_dump() for s in pack.carousel_slides]
 
-    # Per-slide illustrations. Any slide whose image fails falls back to a text layout.
+    # Per-slide illustrations (generated once, shared by every template). A failed image falls back to a text layout.
     images_dir = out_dir / "05_slide_images"
     image_uris = generate_slide_images(client, slides_dicts, seed.get("pillar", DEFAULT_PILLAR), images_dir)
     for s_dict, uri in zip(slides_dicts, image_uris):
         if uri:
             s_dict["image_uri"] = uri
             s_dict["image_alt"] = s_dict.get("headline", "")
-    full_html = template.render(
-        slides=slides_dicts,
-        pillar=seed.get("pillar", DEFAULT_PILLAR),
-        total_slides=len(slides_dicts),
-        author_name=author_name,
-        author_handle=author_handle,
-        author_tagline=AUTHOR_TAGLINE,
-        author_avatar_uri=avatar_uri,
-        logo_uri=logo_light_uri,
-        logo_light_uri=logo_light_uri,
-        logo_dark_uri=logo_dark_uri,
-    )
 
-    pdf_path = out_dir / "02_linkedin_carousel.pdf"
-    slide_files = []
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1080, "height": 1350})
-        page.set_content(full_html, wait_until="networkidle")
-        page.pdf(
-            path=str(pdf_path),
-            width="1080px",
-            height="1350px",
-            print_background=True,
-            margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
+    def _render(template_name: str):
+        template = env.get_template(template_file(template_name))
+        avatar_uri = _load_avatar_data_uri()
+        logo_light_uri = _load_logo_data_uri("nx-logo-white.png")
+        logo_dark_uri = _load_logo_data_uri("nx-logo-black.png")
+
+        full_html = template.render(
+            slides=slides_dicts,
+            pillar=seed.get("pillar", DEFAULT_PILLAR),
+            total_slides=len(slides_dicts),
+            author_name=author_name,
+            author_handle=author_handle,
+            author_tagline=AUTHOR_TAGLINE,
+            author_avatar_uri=avatar_uri,
+            logo_uri=logo_light_uri,
+            logo_light_uri=logo_light_uri,
+            logo_dark_uri=logo_dark_uri,
         )
 
-        for s_dict in slides_dicts:
-            single_html = template.render(
-                slides=[s_dict],
-                pillar=seed.get("pillar", DEFAULT_PILLAR),
-                total_slides=len(slides_dicts),
-                author_name=author_name,
-                author_handle=author_handle,
-                author_tagline=AUTHOR_TAGLINE,
-                author_avatar_uri=avatar_uri,
-                logo_uri=logo_light_uri,
-                logo_light_uri=logo_light_uri,
-                logo_dark_uri=logo_dark_uri,
+        pdf_path = out_dir / "02_linkedin_carousel.pdf"
+        slide_files = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1080, "height": 1350})
+            page.set_content(full_html, wait_until="networkidle")
+            page.pdf(
+                path=str(pdf_path),
+                width="1080px",
+                height="1350px",
+                print_background=True,
+                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
             )
-            page.set_content(single_html, wait_until="networkidle")
-            jpg_path = ig_dir / f"slide_{s_dict['slide_number']:02d}.jpg"
-            page.screenshot(
-                path=str(jpg_path),
-                type="jpeg",
-                quality=92,
-                clip={"x": 0, "y": 0, "width": 1080, "height": 1350},
-            )
-            slide_files.append(str(jpg_path))
 
-        browser.close()
+            for s_dict in slides_dicts:
+                single_html = template.render(
+                    slides=[s_dict],
+                    pillar=seed.get("pillar", DEFAULT_PILLAR),
+                    total_slides=len(slides_dicts),
+                    author_name=author_name,
+                    author_handle=author_handle,
+                    author_tagline=AUTHOR_TAGLINE,
+                    author_avatar_uri=avatar_uri,
+                    logo_uri=logo_light_uri,
+                    logo_light_uri=logo_light_uri,
+                    logo_dark_uri=logo_dark_uri,
+                )
+                page.set_content(single_html, wait_until="networkidle")
+                jpg_path = ig_dir / f"slide_{s_dict['slide_number']:02d}.jpg"
+                page.screenshot(
+                    path=str(jpg_path),
+                    type="jpeg",
+                    quality=92,
+                    clip={"x": 0, "y": 0, "width": 1080, "height": 1350},
+                )
+                slide_files.append(str(jpg_path))
+
+            browser.close()
+
+        return pdf_path, slide_files
+
+    try:
+        pdf_path, slide_files = _render(chosen)
+    except Exception as exc:  # noqa: BLE001
+        if chosen == DEFAULT_TEMPLATE:
+            raise
+        print(f"[Template] '{chosen}' failed ({exc}). Falling back to '{DEFAULT_TEMPLATE}'.")
+        chosen = DEFAULT_TEMPLATE
+        pdf_path, slide_files = _render(chosen)
 
     return {
         "folder": str(out_dir),
+        "template": chosen,
         "pdf_path": str(pdf_path),
         "ig_slides_dir": str(ig_dir),
         "slide_files": slide_files,
