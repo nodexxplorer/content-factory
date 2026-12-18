@@ -25,7 +25,7 @@ from sheets_sync import (
     STAGING_TAB,
 )
 from telegram_notifier import send_drafts_ready, process_telegram_approvals
-from social_publisher import dispatch_asset_everywhere
+from social_publisher import dispatch_asset_everywhere, summarize_dispatch_status
 from config import AUTHOR_HANDLE, AUTHOR_NAME, PILLAR_ROTATION_ORDER
 
 EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
@@ -406,17 +406,19 @@ def process_approved_sheet_rows():
             "slide_direct_urls": item.get("slide_direct_urls", []),
             "trending_hashtags": [],
         }
-        dispatch_results = dispatch_asset_everywhere(payload)
-        any_published = any(
-            isinstance(res, dict) and res.get("status") in {"published", "sent"}
-            for res in dispatch_results.values()
-        )
-        if any_published:
-            mark_staging_row_published(item["row_idx"])
+        existing_platforms = (item.get("platform_status") or {}).get("platforms")
+        dispatch_results = dispatch_asset_everywhere(payload, existing_platforms=existing_platforms)
+        final_status, status_doc = summarize_dispatch_status(dispatch_results, asset_id=item["asset_id"])
+        if final_status == "Published":
+            mark_staging_row_published(item["row_idx"], "Published", platform_status=status_doc)
             update_topic_queue_status(item["seed_id"], new_status="Published")
             print(f"[Publish Gate] Marked {item['asset_id']} as Published.")
+        elif final_status == "Partial":
+            mark_staging_row_published(item["row_idx"], "Partial", platform_status=status_doc)
+            print(f"[Publish Gate] Marked {item['asset_id']} as Partial; failed platforms will retry on next run.")
         else:
-            print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row left un-marked.")
+            mark_staging_row_published(item["row_idx"], "Approved", platform_status=status_doc)
+            print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row kept Approved for retry.")
 
 
 def main():
@@ -521,12 +523,16 @@ def main():
                     "trending_hashtags": trending_tags.get("linkedin", []),
                 }
                 dispatch_results = dispatch_asset_everywhere(payload)
-                any_published = any(
-                    isinstance(res, dict) and res.get("status") in {"published", "sent"}
-                    for res in dispatch_results.values()
+                final_status, status_doc = summarize_dispatch_status(dispatch_results)
+                push_generated_asset(
+                    seed,
+                    pack,
+                    paths,
+                    drive_info,
+                    approval_status=final_status,
+                    use_local=args.local,
+                    platform_status=status_doc,
                 )
-                final_status = "Published" if any_published else "Publish Failed"
-                push_generated_asset(seed, pack, paths, drive_info, approval_status=final_status, use_local=args.local)
             else:
                 push_generated_asset(seed, pack, paths, drive_info, approval_status="Needs Review", use_local=args.local)
 

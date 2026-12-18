@@ -106,6 +106,51 @@ class TestSocialPublisher(unittest.TestCase):
             slide_paths=[],
         )
 
+    def test_summarize_dispatch_status_detects_partial_failure(self):
+        overall, doc = social_publisher.summarize_dispatch_status(
+            {
+                "webhook": {"status": "skipped"},
+                "linkedin": {"status": "published", "post_id": "li-1"},
+                "facebook": {"status": "error", "detail": "timeout"},
+                "instagram": {"status": "skipped"},
+                "x": {"status": "skipped"},
+            },
+            asset_id="ASSET-001",
+        )
+        self.assertEqual(overall, "Partial")
+        self.assertEqual(doc["asset_id"], "ASSET-001")
+        self.assertEqual(doc["platforms"]["linkedin"]["status"], "published")
+        self.assertEqual(doc["platforms"]["facebook"]["status"], "error")
+
+    def test_dispatch_preserves_published_platforms_and_retries_only_failed(self):
+        existing = {
+            "linkedin": {"status": "published", "post_id": "li-123"},
+            "facebook": {"status": "error", "detail": "prev timeout"},
+        }
+        with (
+            patch("social_publisher.publish_to_webhook", return_value={"status": "skipped"}),
+            patch("social_publisher.publish_to_linkedin") as mock_li,
+            patch("social_publisher.publish_to_instagram_carousel", return_value={"status": "skipped"}),
+            patch("social_publisher.publish_to_facebook_page", return_value={"status": "published", "post_id": "fb-456"}) as mock_fb,
+            patch("social_publisher.publish_to_x_thread", return_value={"status": "skipped"}),
+        ):
+            res = social_publisher.dispatch_asset_everywhere(
+                {
+                    "linkedin_post": "LI",
+                    "instagram_caption": "IG",
+                    "facebook_post": "FB",
+                    "pdf_path": "some.pdf",
+                    "x_thread": [],
+                    "slide_direct_urls": [],
+                },
+                existing_platforms=existing,
+            )
+
+        mock_li.assert_not_called()
+        mock_fb.assert_called_once()
+        self.assertEqual(res["linkedin"], {"status": "published", "post_id": "li-123"})
+        self.assertEqual(res["facebook"], {"status": "published", "post_id": "fb-456"})
+
 
 class TestTelegramApprovals(unittest.TestCase):
     def test_process_telegram_approvals_updates_sheet(self):

@@ -27,6 +27,7 @@ DEFAULT_STAGING_HEADERS = [
     "Approval_Status",
     "Slide_Direct_URLs",
     "Published_Date",
+    "Platform_Status",
 ]
 
 
@@ -401,6 +402,7 @@ def push_generated_asset(
     drive_info: dict,
     approval_status: str = "Needs Review",
     use_local: bool = False,
+    platform_status: dict | None = None,
 ) -> str:
     slide_urls = drive_info.get("slide_direct_urls", []) if isinstance(drive_info, dict) else []
     pdf_ref = (
@@ -425,15 +427,12 @@ def push_generated_asset(
         raw_headers = list(all_values[0])
 
     norm_headers = [_normalize_key(h) for h in raw_headers]
-    for req_norm, req_header in [("slide_direct_urls", "Slide_Direct_URLs"), ("published_date", "Published_Date")]:
-        if req_norm not in norm_headers and not any(
-            h in norm_headers
-            for h in (
-                {"slide_direct_urls", "slide_urls", "instagram_slides"}
-                if req_norm == "slide_direct_urls"
-                else {"published_date", "publication_date", "published_at"}
-            )
-        ):
+    for req_norm, req_header, aliases in [
+        ("slide_direct_urls", "Slide_Direct_URLs", {"slide_direct_urls", "slide_urls", "instagram_slides"}),
+        ("published_date", "Published_Date", {"published_date", "publication_date", "published_at"}),
+        ("platform_status", "Platform_Status", {"platform_status", "publish_results"}),
+    ]:
+        if req_norm not in norm_headers and not any(h in norm_headers for h in aliases):
             raw_headers.append(req_header)
             norm_headers.append(req_norm)
             ws.update_cell(1, len(raw_headers), req_header)
@@ -477,6 +476,8 @@ def push_generated_asset(
         "published_date": pub_date,
         "publication_date": pub_date,
         "published_at": pub_date,
+        "platform_status": json.dumps(platform_status, ensure_ascii=False) if platform_status else "",
+        "publish_results": json.dumps(platform_status, ensure_ascii=False) if platform_status else "",
     }
 
     new_row = [field_values.get(norm_h, "") for norm_h in norm_headers]
@@ -503,8 +504,16 @@ def fetch_approved_staging_rows() -> list[dict]:
         padded = row + [""] * (len(norm_headers) - len(row))
         row_map = dict(zip(norm_headers, padded))
         status = _get_first(row_map, "approval_status", "status")
-        if status.lower() != "approved":
+        if status.lower() not in {"approved", "partial"}:
             continue
+
+        raw_platform_status = _get_first(row_map, "platform_status", "publish_results")
+        try:
+            platform_status = json.loads(raw_platform_status) if raw_platform_status else {}
+            if not isinstance(platform_status, dict):
+                platform_status = {}
+        except json.JSONDecodeError:
+            platform_status = {}
 
         raw_x = _get_first(row_map, "x_thread", "twitter_thread")
         x_thread = _parse_str_list(raw_x, split_pattern=r"\n---+\n|\n\n+")
@@ -529,12 +538,17 @@ def fetch_approved_staging_rows() -> list[dict]:
             "pdf_ref": _get_first(row_map, "pdf_ref", "pdf_url", "drive_url", "pdf_path", "carousel_pdf"),
             "slide_direct_urls": slide_direct_urls,
             "published_date": _get_first(row_map, "published_date", "publication_date", "published_at"),
+            "platform_status": platform_status,
         })
 
     return approved
 
 
-def mark_staging_row_published(row_idx: int, status_text: str = "Published") -> None:
+def mark_staging_row_published(
+    row_idx: int,
+    status_text: str = "Published",
+    platform_status: dict | None = None,
+) -> None:
     sh = _open_spreadsheet()
     ws = _staging_tab(sh)
     headers = ws.row_values(1)
@@ -547,6 +561,10 @@ def mark_staging_row_published(row_idx: int, status_text: str = "Published") -> 
     pub_date_col = _find_col(norm_headers, "published_date", "publication_date", "published_at")
     if pub_date_col is not None and status_text.strip().lower() == "published":
         ws.update_cell(row_idx, pub_date_col + 1, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+
+    plat_col = _find_col(norm_headers, "platform_status", "publish_results")
+    if plat_col is not None and platform_status is not None:
+        ws.update_cell(row_idx, plat_col + 1, json.dumps(platform_status, ensure_ascii=False))
 
 
 def update_staging_status_by_seed(seed_id: str, new_status: str = "Approved") -> bool:

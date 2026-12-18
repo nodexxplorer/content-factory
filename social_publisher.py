@@ -324,7 +324,41 @@ def publish_to_x_thread(tweets: list[str]) -> dict:
     return {"status": "published", "tweet_ids": posted_ids}
 
 
-def dispatch_asset_everywhere(asset_payload: dict) -> dict:
+def _already_published(existing_platforms: dict | None, platform: str) -> dict | None:
+    if not isinstance(existing_platforms, dict):
+        return None
+    prev = existing_platforms.get(platform)
+    if isinstance(prev, dict) and prev.get("status") in {"published", "sent"}:
+        return prev
+    return None
+
+
+def summarize_dispatch_status(dispatch_results: dict, asset_id: str = "") -> tuple[str, dict]:
+    """
+    Compute overall asset status ('Published', 'Partial', or 'Publish Failed')
+    from per-platform results without masking partial failures.
+    """
+    attempted = [
+        res for res in dispatch_results.values()
+        if isinstance(res, dict) and res.get("status") != "skipped"
+    ]
+    succeeded = [res for res in attempted if res.get("status") in {"published", "sent"}]
+    failed = [res for res in attempted if res.get("status") not in {"published", "sent"}]
+
+    if succeeded and not failed:
+        overall = "Published"
+    elif succeeded and failed:
+        overall = "Partial"
+    else:
+        overall = "Publish Failed"
+
+    doc = {"platforms": dispatch_results}
+    if asset_id:
+        doc["asset_id"] = asset_id
+    return overall, doc
+
+
+def dispatch_asset_everywhere(asset_payload: dict, existing_platforms: dict | None = None) -> dict:
     """
     Dispatches an asset pack to any configured publishing destinations:
     - Webhook (Make/n8n/Metricool/Buffer/Upload-Post)
@@ -332,11 +366,19 @@ def dispatch_asset_everywhere(asset_payload: dict) -> dict:
     - Instagram Graph API Carousel
     - Facebook Page Graph API Post
     - X API v2 Thread
+
+    If `existing_platforms` is provided, platforms already marked 'published' or
+    'sent' are preserved and not republished.
     """
     results = {}
-    results["webhook"] = publish_to_webhook(asset_payload)
 
-    if asset_payload.get("pdf_path") and Path(asset_payload["pdf_path"]).exists():
+    prev_webhook = _already_published(existing_platforms, "webhook")
+    results["webhook"] = prev_webhook or publish_to_webhook(asset_payload)
+
+    prev_li = _already_published(existing_platforms, "linkedin")
+    if prev_li:
+        results["linkedin"] = prev_li
+    elif asset_payload.get("pdf_path") and Path(asset_payload["pdf_path"]).exists():
         results["linkedin"] = publish_to_linkedin(
             commentary=asset_payload["linkedin_post"],
             pdf_path=asset_payload["pdf_path"],
@@ -348,18 +390,28 @@ def dispatch_asset_everywhere(asset_payload: dict) -> dict:
     else:
         results["linkedin"] = {"status": "skipped", "reason": "Local PDF file not present on runner"}
 
-    results["instagram"] = publish_to_instagram_carousel(
+    prev_ig = _already_published(existing_platforms, "instagram")
+    results["instagram"] = prev_ig or publish_to_instagram_carousel(
         caption=asset_payload["instagram_caption"],
         slide_urls=asset_payload.get("slide_direct_urls", []),
     )
 
-    fb_message = asset_payload.get("facebook_post") or asset_payload.get("instagram_caption") or asset_payload.get("linkedin_post", "")
-    results["facebook"] = publish_to_facebook_page(
-        message=fb_message,
-        slide_urls=asset_payload.get("slide_direct_urls", []),
-        slide_paths=asset_payload.get("slide_paths", []),
-    )
+    prev_fb = _already_published(existing_platforms, "facebook")
+    if prev_fb:
+        results["facebook"] = prev_fb
+    else:
+        fb_message = (
+            asset_payload.get("facebook_post")
+            or asset_payload.get("instagram_caption")
+            or asset_payload.get("linkedin_post", "")
+        )
+        results["facebook"] = publish_to_facebook_page(
+            message=fb_message,
+            slide_urls=asset_payload.get("slide_direct_urls", []),
+            slide_paths=asset_payload.get("slide_paths", []),
+        )
 
-    results["x"] = publish_to_x_thread(asset_payload.get("x_thread", []))
+    prev_x = _already_published(existing_platforms, "x")
+    results["x"] = prev_x or publish_to_x_thread(asset_payload.get("x_thread", []))
     print("[Publisher] Dispatch summary:", json.dumps(results))
     return results

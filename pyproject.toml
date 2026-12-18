@@ -4,11 +4,11 @@ version = "0.1.0"
 description = "Automated content pipeline for developers: carousels, captions, and threads."
 readme = "README.md"
 authors = [
-    { name = "Fortune Divinewill" }
-    { email = "royaldivinewill24@gmail.com" }
+    { name = "Fortune Divinewill", email = "royaldivinewill24@gmail.com" },
 ]
-requires-python = ">=3.15"
+requires-python = ">=3.11"
 dependencies = [
+    "google-api-python-client>=2.140.0",
     "google-auth>=2.29.0",
     "google-genai>=1.0.0",
     "gspread>=6.1.0",
@@ -17,12 +17,6 @@ dependencies = [
     "pydantic>=2.7.0",
     "python-dotenv>=1.0.1",
     "requests>=2.32.0",
+    "requests-oauthlib>=2.0.0",
     "streamlit>=1.38.0",
 ]
-
-[project.scripts]
-thought-leadership-content-factory = "thought_leadership_content_factory:main"
-
-[build-system]
-requires = ["uv_build>=0.12.23,<0.13.0"]
-build-backend = "uv_build"
