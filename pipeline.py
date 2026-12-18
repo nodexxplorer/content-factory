@@ -503,6 +503,7 @@ def main():
                 seed=seed,
                 author_name=author_name,
                 author_handle=author_handle,
+                client=client,
             )
             print(f"[Rendered] Assets saved to {paths['folder']}")
 

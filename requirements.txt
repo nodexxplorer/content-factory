@@ -9,3 +9,4 @@ requests-oauthlib>=2.0.0
 python-dotenv>=1.0.1
 requests>=2.32.0
 streamlit>=1.38.0
+pillow>=10.0.0
