@@ -144,6 +144,11 @@ def main() -> int:
         elif extra.get("draft_problems"):
             print(f"      (no draft: {'; '.join(extra['draft_problems'][:2])})")
 
+    import gemini_manager as gm
+    print(f"[Usage] {gm.summary()}")
+    if gm.exhausted("text"):
+        errors["gemini"] = "quota used up, some leads have no research or drafts"
+
     if not args.dry_run:
         store.append_leads(leads)
         store.log_run("discover", len(jobs), passed, len(leads), errors)

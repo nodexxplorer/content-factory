@@ -113,7 +113,7 @@ def write_drafts(client, models: list[str], job: Job, research: dict | None, pro
     problems: list[str] = []
     for attempt in (1, 2):
         extra = "" if attempt == 1 else "\nYour previous attempt had these problems, fix them all: " + "; ".join(problems)
-        d = ask_json(client, models, prompt + extra, expect="object", grounded=False)
+        d = ask_json(client, models, prompt + extra, expect="object", grounded=False, feature="job_drafts")
         if not d:
             problems = ["Gemini returned no usable draft"]
             continue

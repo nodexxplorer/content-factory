@@ -45,3 +45,33 @@ def test_model_resolution():
     assert resolve_configured_model("Gemini 3.5 Flash Lite", avail)[0] == "gemini-3.5-flash-lite"
     mid, warn = resolve_configured_model("gemini-9-ultra", avail)
     assert mid == "" and warn
+
+
+def test_image_picks_first_middle_last():
+    from image_gen import pick_slide_indices
+    assert pick_slide_indices(8, 3) == [0, 4, 7]
+    assert pick_slide_indices(8, 0) == list(range(8))
+    assert pick_slide_indices(2, 3) == [0, 1]
+    assert pick_slide_indices(8, 1) == [0]
+
+
+def test_short_rate_limit_waits_once_then_continues(monkeypatch):
+    import gemini_manager as gm
+    monkeypatch.setattr(gm.time, "sleep", lambda s: None)
+    n = {"c": 0}
+    def fn():
+        n["c"] += 1
+        if n["c"] == 1:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED retry in 5s")
+        return "ok"
+    assert gm.call("text", "t", fn) == "ok" and n["c"] == 2
+
+
+def test_daily_limit_marks_group_exhausted():
+    import gemini_manager as gm
+    import pytest
+    with pytest.raises(gm.QuotaExhausted):
+        gm.call("image", "slide", lambda: (_ for _ in ()).throw(RuntimeError("429 RESOURCE_EXHAUSTED PerDay")))
+    with pytest.raises(gm.QuotaExhausted):
+        gm.call("image", "slide", lambda: "never runs")
+    assert gm.call("text", "t", lambda: "text still works") == "text still works"

@@ -19,21 +19,24 @@ def parse_json_block(text: str, expect: str):
     return data if isinstance(data, list if expect == "array" else dict) else None
 
 
-def ask_json(client, models: list[str], prompt: str, expect: str = "object", grounded: bool = True, tries: int | None = None):
-    """Try models in order (falling back to ungrounded if grounded hits quota). Returns parsed JSON or None."""
-    target_models = models if tries is None else models[:tries]
-    attempts = ([(m, True) for m in target_models[:3]] + [(m, False) for m in target_models]) if grounded else [(m, False) for m in target_models]
+def ask_json(client, models: list[str], prompt: str, expect: str = "object", grounded: bool = True,
+             tries: int | None = None, feature: str = "jobs"):
+    """Ask for JSON. At most `tries` models (default 2), one request each, the same search setting for all.
+    A quota error (429) stops all further Gemini text calls in this run. Returns parsed JSON or None. Never raises."""
+    import gemini_manager as gm
 
-    for model, use_search in attempts:
+    for model in models[: (tries or 2)]:
         try:
             cfg = types.GenerateContentConfig(
-                tools=[types.Tool(google_search=types.GoogleSearch())] if use_search else None,
+                tools=[types.Tool(google_search=types.GoogleSearch())] if grounded else None,
                 temperature=0.3,
             )
-            resp = client.models.generate_content(model=model, contents=prompt, config=cfg)
+            resp = gm.call("text", feature, lambda: client.models.generate_content(model=model, contents=prompt, config=cfg))
             data = parse_json_block((resp.text or "").strip(), expect)
             if data is not None:
                 return data
+        except gm.QuotaExhausted:
+            return None
         except Exception as exc:
             first = str(exc).splitlines()[0][:140] if str(exc) else type(exc).__name__
             print(f"[Jobs] Gemini call failed on {model}: {first}")
@@ -59,7 +62,15 @@ def candidate_models(client) -> list[str]:
     ranked = sorted([m for m in names if "lite" not in m.lower()], reverse=True) + \
         sorted([m for m in names if "lite" in m.lower()], reverse=True)
     if configured:
-        return [configured] + [m for m in ranked if m != configured]
+        from model_select import resolve_configured_model
+
+        all_ids = [m.name.replace("models/", "") for m in client.models.list()
+                   if "generateContent" in (m.supported_actions or [])]
+        chosen, warning = resolve_configured_model(configured, all_ids)
+        if warning:
+            print(f"[Jobs] WARNING: {warning}")
+        elif chosen:
+            return [chosen] + [m for m in ranked if m != chosen]
     if not ranked:
         raise RuntimeError("No eligible Gemini Flash models found on this API key.")
     return ranked

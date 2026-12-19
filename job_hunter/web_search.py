@@ -63,12 +63,12 @@ def _job_from_item(item: dict) -> Job | None:
 def discover_with_gemini(client, models: list[str], n_queries: int | None = None, per_query: int = 6) -> tuple[list[Job], dict[str, str]]:
     if n_queries is None:
         raw = os.getenv("JOB_SEARCH_QUERIES", "").strip()
-        n_queries = int(raw) if raw.isdigit() else 4
+        n_queries = int(raw) if raw.isdigit() else 2
     jobs: list[Job] = []
     errors: dict[str, str] = {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     for q in pick_queries(n_queries):
-        items = ask_json(client, models, PROMPT.format(today=today, query=q, n=per_query), expect="array")
+        items = ask_json(client, models, PROMPT.format(today=today, query=q, n=per_query), expect="array", feature="job_search")
         if items is None:
             errors[q[:40]] = "no usable answer from Gemini"
             continue

@@ -34,7 +34,7 @@ class TestJson(unittest.TestCase):
         def gen(model, contents, config):
             calls.append(model)
             if model == "m1":
-                raise RuntimeError("429 quota")
+                raise RuntimeError("boom")
             return NS(text='{"ok": true}')
         client = NS(models=NS(generate_content=gen))
         self.assertEqual(ask_json(client, ["m1", "m2"], "p"), {"ok": True})
@@ -176,3 +176,19 @@ class TestStoreRow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestQuotaStops(unittest.TestCase):
+    def test_429_stops_everything_without_more_requests(self):
+        import gemini_manager as gm
+        self.addCleanup(gm.reset)
+        gm.reset()
+        calls = []
+        def gen(model, contents, config):
+            calls.append(model)
+            raise RuntimeError("429 RESOURCE_EXHAUSTED PerDay quota")
+        client = NS(models=NS(generate_content=gen))
+        self.assertIsNone(ask_json(client, ["m1", "m2", "m3"], "p"))
+        self.assertIsNone(ask_json(client, ["m1", "m2"], "p"))
+        self.assertEqual(calls, ["m1"])  # one request in total, no model cycling, nothing after exhaustion
+        self.assertTrue(gm.exhausted("text"))
