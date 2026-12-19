@@ -13,7 +13,7 @@ languages = ["English"]
 [links]
 github = "https://github.com/nodexxplorer"
 portfolio = "https://nodexxplorer.vercel.app/"
-cv = ""          # TODO: put the CV link here once the CV is ready
+cv = "https://docs.google.com/document/d/1zCBnQ9E6mci8nn6j-jb6aXWg-FSYDv1AVACCLA_-2gI/edit?usp=sharing"
 x = "https://x.com/nodexxplorer"
 
 [skills]
