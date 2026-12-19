@@ -12,13 +12,13 @@ languages = ["English"]
 
 [links]
 github = "https://github.com/nodexxplorer"
-portfolio = ""   # TODO: put the live portfolio URL here once the portfolio is updated
+portfolio = "https://nodexxplorer.vercel.app/"
 cv = ""          # TODO: put the CV link here once the CV is ready
 x = "https://x.com/nodexxplorer"
 
 [skills]
 core = ["HTML", "CSS", "JavaScript", "TypeScript", "React", "Next.js", "Tailwind CSS", "Python", "FastAPI"]
-also = ["Go", "Supabase", "GraphQL", "React Native", "Expo", "Gemini API", "machine learning", "REST APIs"]
+also = ["Go", "Supabase", "GraphQL", "React Native", "Expo", "Gemini API", "machine learning", "REST APIs", "PostgreSQL", "Solidity"]
 
 [roles]
 # Used for matching, from your decisions: balanced across these.
@@ -63,9 +63,25 @@ what = "Website for a relationship-education nonprofit."
 stack = "React, TypeScript, Tailwind"
 proof = "Built scroll-driven UI components."
 
+[[projects]]
+name = "Ebereoma Technologies website"
+what = "Full-stack company website built for a client."
+stack = "Next.js, Supabase"
+proof = "Delivered as client work."
+
+[[projects]]
+name = "Flare Monitoring"
+what = "Open-data gas flare detection pipeline for the Niger Delta."
+stack = "Python"
+proof = "Research project."
+
 [[experience]]
 role = "Partnerships and Events Management Lead"
 org = "AWS Cloud Club, University of Uyo"
+
+[[experience]]
+role = "Founder, NodeXplorer (client web and software work)"
+org = "NodeXplorer"
 
 [[experience]]
 role = "Tech Talent Training (frontend web development)"
