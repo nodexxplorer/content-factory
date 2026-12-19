@@ -2,6 +2,8 @@ import argparse
 import json
 import os
 import re
+import requests
+import gemini_manager as gm
 import tempfile
 import time
 from dotenv import load_dotenv
@@ -9,6 +11,7 @@ from google import genai
 from google.genai import types
 from google.genai.errors import APIError
 
+from model_select import resolve_configured_model
 from prompts import SYSTEM_INSTRUCTION, build_generation_prompt
 from schemas import ContentAssetPack
 from render_assets import render_pack_to_disk
@@ -26,26 +29,32 @@ from sheets_sync import (
 )
 from telegram_notifier import send_drafts_ready, process_telegram_approvals
 from social_publisher import dispatch_asset_everywhere, summarize_dispatch_status
-from config import AUTHOR_HANDLE, AUTHOR_NAME, PILLAR_ROTATION_ORDER
+from config import AUTHOR_HANDLE, AUTHOR_NAME, FALLBACK_HASHTAGS, PILLAR_DEFAULT_HASHTAGS, PILLAR_ROTATION_ORDER
 
 EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
 
 
 def get_candidate_models(client: genai.Client) -> list[str]:
     configured = os.getenv("GEMINI_MODEL", "").strip()
-    models = [
-        m.name.replace("models/", "")
-        for m in client.models.list()
+    usable = [
+        m for m in client.models.list()
         if "generateContent" in (m.supported_actions or [])
-        and "flash" in m.name.lower()
-        and not any(word in m.name.lower() for word in EXCLUDED_KEYWORDS)
+    ]
+    all_ids = [m.name.replace("models/", "") for m in usable]
+    models = [
+        name for name in all_ids
+        if "flash" in name.lower() and not any(word in name.lower() for word in EXCLUDED_KEYWORDS)
     ]
     standard = sorted([m for m in models if "lite" not in m.lower()], reverse=True)
     lite = sorted([m for m in models if "lite" in m.lower()], reverse=True)
     ranked = standard + lite
 
     if configured:
-        return [configured] + [m for m in ranked if m != configured]
+        chosen, warning = resolve_configured_model(configured, all_ids)
+        if warning:
+            print(f"[Model] WARNING: {warning}")
+        elif chosen:
+            return [chosen] + [m for m in ranked if m != chosen]
     if not ranked:
         raise RuntimeError("No eligible text-generation Flash models found on this API key.")
     return ranked
@@ -109,17 +118,17 @@ def brainstorm_and_refill_backlog(
     existing_lower = {t.lower().strip() for t in snapshot["existing_topics"]}
     valid_pillars = {p.lower(): p for p in PILLAR_ROTATION_ORDER}
 
-    attempts = [(m, True) for m in candidate_models[:3]] + [(m, False) for m in candidate_models]
+    attempts = [(candidate_models[0], True), (candidate_models[min(1, len(candidate_models) - 1)], False)]
     for model_name, use_search in attempts:
         try:
             cfg_kwargs = {"temperature": 0.75}
             if use_search:
                 cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
-            resp = client.models.generate_content(
+            resp = gm.call("text", "brainstorm", lambda: client.models.generate_content(
                 model=model_name,
                 contents=brainstorm_prompt,
                 config=types.GenerateContentConfig(**cfg_kwargs),
-            )
+            ))
             raw_text = (resp.text or "").strip()
             json_match = re.search(r"\[.*\]", raw_text, re.DOTALL)
             if not json_match:
@@ -152,6 +161,9 @@ def brainstorm_and_refill_backlog(
             if cleaned_seeds:
                 print(f"[Backlog] Brainstormed {len(cleaned_seeds)} fresh topic(s) using {model_name}.")
                 return append_scripted_seeds(cleaned_seeds, start_seed_num=snapshot["next_seed_num"])
+        except gm.QuotaExhausted as exc:
+            print(f"[Backlog] {exc}")
+            break
         except Exception as exc:
             print(f"[Backlog] Brainstorm attempt skipped on {model_name}: {exc}")
 
@@ -162,47 +174,11 @@ def brainstorm_and_refill_backlog(
 def fetch_trending_hashtags(
     client: genai.Client, candidate_models: list[str], seed: dict
 ) -> dict[str, list[str]]:
-    """Use Gemini with Google Search grounding to find currently trending field hashtags."""
-    pillar = seed.get("pillar", "")
-    topic = seed.get("topic", "")
-    angle = seed.get("angle", "")
-
-    research_prompt = (
-        f"Search for the top currently trending, high-engagement professional hashtags "
-        f"for a post in '{pillar}' about '{topic}' (angle: '{angle}').\n"
-        "Return ONLY raw JSON with two keys:\n"
-        '1. "linkedin": 4 to 5 CamelCase hashtags following the LinkedIn Hashtag Ladder '
-        "(1 broad industry anchor, 2 to 3 active practitioner tags, 1 niche topic tag).\n"
-        '2. "instagram": 6 to 8 high-discovery CamelCase hashtags for the same topic.\n'
-        "Rules: Every tag must start with #, use CamelCase for readability, avoid spammy mega-tags "
-        "like #FYP or #Viral, and reflect active conversations in this field."
-    )
-
-    attempts = [(m, True) for m in candidate_models[:2]] + [(m, False) for m in candidate_models[:4]]
-    for model_name, use_search in attempts:
-        try:
-            cfg_kwargs = {"temperature": 0.3}
-            if use_search:
-                cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=research_prompt,
-                config=types.GenerateContentConfig(**cfg_kwargs),
-            )
-            raw_text = (resp.text or "").strip()
-            json_match = re.search(r"\{.*\}", raw_text, re.DOTALL)
-            if not json_match:
-                continue
-            data = json.loads(json_match.group(0))
-            li_tags = re.findall(r"#[A-Za-z][A-Za-z0-9_]*", " ".join(data.get("linkedin", [])))[:5]
-            ig_tags = re.findall(r"#[A-Za-z][A-Za-z0-9_]*", " ".join(data.get("instagram", [])))[:8]
-            if li_tags:
-                print(f"[Trends] Live LinkedIn tags for {seed.get('seed_id')}: {' '.join(li_tags)}")
-                return {"linkedin": li_tags, "instagram": ig_tags}
-        except Exception as exc:
-            print(f"[Trends] Grounded tag lookup skipped on {model_name}: {exc}")
-
-    return {"linkedin": [], "instagram": []}
+    """Hashtag suggestions for a post. Uses the per-pillar defaults from config.py, with no Gemini call
+    (the main generation prompt picks the best fit). This used to cost one extra request per post."""
+    base = list(PILLAR_DEFAULT_HASHTAGS.get(seed.get("pillar", ""), FALLBACK_HASHTAGS))
+    extras = [t for t in FALLBACK_HASHTAGS if t not in base]
+    return {"linkedin": base[:5], "instagram": (base + extras)[:8]}
 
 
 def generate_content_pack(
@@ -218,10 +194,13 @@ def generate_content_pack(
 
     last_err = None
 
-    for model_name in candidate_models:
-        for attempt in range(1, 4):
+    max_models = max(1, int(os.getenv("GEMINI_MAX_MODELS", "2") or 2))
+    for model_name in candidate_models[:max_models]:
+        for attempt in range(1, 3):
             try:
-                response = client.models.generate_content(
+                # A 429 never reaches the except block: gm.call waits once if the wait is short,
+                # otherwise raises QuotaExhausted and the run stops instead of trying more models.
+                response = gm.call("text", "content_pack", lambda: client.models.generate_content(
                     model=model_name,
                     contents=prompt,
                     config=types.GenerateContentConfig(
@@ -230,26 +209,28 @@ def generate_content_pack(
                         response_schema=ContentAssetPack,
                         temperature=0.7,
                     ),
-                )
+                ))
                 return response.parsed, model_name
             except APIError as e:
-                if e.code == 429:
-                    last_err = e
-                    print(f"[Model Fallback] {model_name} returned HTTP 429; switching model...")
-                    break
                 if e.code in (500, 502, 503, 504):
                     last_err = e
                     wait_sec = 4 * attempt
                     print(
                         f"[Retry/Fallback] {model_name} returned HTTP {e.code} "
-                        f"(attempt {attempt}/3). Waiting {wait_sec}s..."
+                        f"(attempt {attempt}/2). Waiting {wait_sec}s..."
                     )
                     time.sleep(wait_sec)
                     continue
+                if e.code in (400, 403, 404):
+                    # This model id is not usable with this key (or rejects the request): try the next one.
+                    last_err = e
+                    print(f"[Model Fallback] {model_name} returned HTTP {e.code} ({str(e)[:120]}). Trying the next model...")
+                    break
                 raise
-        print(f"[Model Fallback] Switching away from {model_name} after repeated transient errors...")
+        else:
+            print(f"[Model Fallback] Switching away from {model_name} after repeated transient errors...")
 
-    raise RuntimeError(f"All candidate Gemini models were temporarily unavailable. Last error: {last_err}")
+    raise RuntimeError(f"All candidate Gemini models failed. Last error: {last_err}")
 
 
 def _get_field(row, *keys, default=""):
@@ -412,8 +393,16 @@ def process_approved_sheet_rows():
             "slide_direct_urls": item.get("slide_direct_urls", []),
             "trending_hashtags": [],
         }
-        existing_platforms = (item.get("platform_status") or {}).get("platforms")
-        dispatch_results = dispatch_asset_everywhere(payload, existing_platforms=existing_platforms)
+        # Claim the row first so a crash or an overlapping run can never post it twice.
+        mark_staging_row_published(item["row_idx"], "Publishing")
+        try:
+            existing_platforms = (item.get("platform_status") or {}).get("platforms")
+            dispatch_results = dispatch_asset_everywhere(payload, existing_platforms=existing_platforms)
+        except Exception as exc:  # noqa: BLE001
+            mark_staging_row_published(item["row_idx"], "Approved")
+            _notify_telegram(f"Publish crashed for {item['asset_id']}: {exc}. It stays Approved and will retry.")
+            print(f"[Publish Gate] Dispatch crashed for {item['asset_id']}: {exc}")
+            continue
         final_status, status_doc = summarize_dispatch_status(dispatch_results, asset_id=item["asset_id"])
         if final_status == "Published":
             mark_staging_row_published(item["row_idx"], "Published", platform_status=status_doc)
@@ -425,6 +414,24 @@ def process_approved_sheet_rows():
         else:
             mark_staging_row_published(item["row_idx"], "Approved", platform_status=status_doc)
             print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row kept Approved for retry.")
+        _notify_telegram(
+            f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}): {final_status}\n"
+            + "; ".join(f"{k}: {v.get('status','?') if isinstance(v, dict) else '?'}" for k, v in dispatch_results.items())
+        )
+
+
+def _notify_telegram(text: str) -> None:
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat, "text": text[:4000]},
+            timeout=20,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Telegram] notify failed: {exc}")
 
 
 def main():
@@ -488,9 +495,8 @@ def main():
 
     raw_seeds = fetch_queued_seeds(use_local=args.local)
     if raw_seeds:
-        is_scheduled = os.getenv("GITHUB_EVENT_NAME", "").strip() == "schedule"
         raw_limit = os.getenv("MAX_TOPICS_PER_RUN", "").strip()
-        topic_limit = int(raw_limit) if raw_limit.isdigit() else (1 if is_scheduled else len(raw_seeds))
+        topic_limit = int(raw_limit) if raw_limit.isdigit() and int(raw_limit) > 0 else 1
 
         last_pillar = _get_last_processed_pillar(use_local=args.local)
         seeds = select_rotated_seeds(raw_seeds, last_pillar=last_pillar, limit=topic_limit)
@@ -502,7 +508,12 @@ def main():
         for idx, seed in enumerate(seeds):
             print(f"\n--- Processing {seed.get('seed_id')}: {seed.get('pillar')} ---")
             trending_tags = fetch_trending_hashtags(client, candidate_models, seed)
-            pack, used_model = generate_content_pack(client, candidate_models, seed, trending_tags)
+            try:
+                pack, used_model = generate_content_pack(client, candidate_models, seed, trending_tags)
+            except gm.QuotaExhausted as exc:
+                print(f"[Generated] Stopping generation: {exc}")
+                _notify_telegram(f"Content factory: {exc} Nothing was generated this run. Approved posts will still publish.")
+                break
             print(f"[Generated] Built pack using {used_model}")
             paths = render_pack_to_disk(
                 pack=pack,
@@ -551,6 +562,7 @@ def main():
     else:
         print("No 'Queued' seeds found in Topic_Queue.")
 
+    print(f"[Usage] {gm.summary()}")
     if not args.local and not args.no_publish and publish_mode == "approval_gated":
         process_approved_sheet_rows()
 

@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "30 7 * * *"
     - cron: "0 8 * * *"
+    # Publish-only passes: ship anything you approved in the Sheet or Telegram during the day
+    - cron: "0 10 * * *"
+    - cron: "0 13 * * *"
+    - cron: "0 17 * * *"
+    # Weekly token health check (Monday)
+    - cron: "0 6 * * 1"
   workflow_dispatch:
     inputs:
       mode:
@@ -16,6 +22,12 @@ on:
           - promote_only
           - generate_only
           - publish_approved_only
+
+# One run at a time, so two runs can never publish the same approved post.
+concurrency:
+  group: content-factory
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -43,6 +55,7 @@ jobs:
   run-factory:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -61,10 +74,21 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+
       - name: Install Playwright Chromium
         run: |
           sudo rm -f /etc/apt/sources.list.d/*microsoft*
-          playwright install --with-deps chromium
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            playwright install-deps chromium
+          else
+            playwright install --with-deps chromium
+          fi
 
       - name: Write Google Service Account credentials from Secret
         env:
@@ -99,6 +123,9 @@ jobs:
           FACEBOOK_ACCESS_TOKEN: ${{ secrets.FACEBOOK_ACCESS_TOKEN }}
           FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
           FACEBOOK_GRAPH_VERSION: ${{ secrets.FACEBOOK_GRAPH_VERSION }}
+          CAROUSEL_TEMPLATE: ${{ vars.CAROUSEL_TEMPLATE }}
+          CAROUSEL_ROTATE_EVERY: ${{ vars.CAROUSEL_ROTATE_EVERY }}
+          CAROUSEL_TEMPLATES: ${{ vars.CAROUSEL_TEMPLATES }}
           IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
           X_API_KEY: ${{ secrets.X_API_KEY }}
           X_API_SECRET: ${{ secrets.X_API_SECRET }}
@@ -106,14 +133,30 @@ jobs:
           X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
         run: |
           MODE="${{ github.event.inputs.mode || 'generate_and_publish_approved' }}"
-          if [ "${{ github.event.schedule }}" = "30 7 * * *" ] || [ "$MODE" = "promote_only" ]; then
-            python pipeline.py --promote-only
-          elif [ "$MODE" = "generate_only" ]; then
-            python pipeline.py --no-publish
-          elif [ "$MODE" = "publish_approved_only" ]; then
-            python pipeline.py --publish-approved-only
-          else
-            python pipeline.py
+          case "${{ github.event.schedule }}" in
+            "30 7 * * *")                      python pipeline.py --promote-only ;;
+            "0 10 * * *"|"0 13 * * *"|"0 17 * * *") python pipeline.py --publish-approved-only ;;
+            "0 6 * * 1")                       python pipeline.py --check-auth ;;
+            "0 8 * * *")                       python pipeline.py ;;
+            *)
+              case "$MODE" in
+                promote_only)           python pipeline.py --promote-only ;;
+                generate_only)          python pipeline.py --no-publish ;;
+                publish_approved_only)  python pipeline.py --publish-approved-only ;;
+                *)                      python pipeline.py ;;
+              esac ;;
+          esac
+
+      - name: Tell me on Telegram if the run failed
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=Content factory run failed (${{ github.event.schedule || github.event.inputs.mode || 'manual' }}). Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null || true
           fi
 
       - name: Upload generated artifacts to GitHub Run History

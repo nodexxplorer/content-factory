@@ -80,7 +80,7 @@ def research_lead(client, models: list[str], job: Job, profile: dict, page_text:
     text = (page_text or job.description)[:3500]
     raw = ask_json(client, models, PROMPT.format(
         company=job.company, title=job.title, url=job.url, text=text, profile=_compact_profile(profile)),
-        expect="object")
+        expect="object", feature="job_research")
     if raw is None:
         return None
     return clean_research(raw, job, page_text or "")
