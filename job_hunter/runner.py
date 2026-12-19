@@ -4,6 +4,7 @@
     python -m job_hunter.runner                  # write new leads to the Job_Leads tab
 """
 import argparse
+import os
 import json
 from pathlib import Path
 
@@ -93,6 +94,9 @@ def _gemini():
 
 def main() -> int:
     load_dotenv()
+    import gemini_manager as gm
+    _b = os.getenv("JOB_GEMINI_BUDGET", "").strip()
+    gm.set_budget("text", int(_b) if _b.isdigit() else 8)
     ap = argparse.ArgumentParser(description="Job Hunter: discovery and scoring")
     ap.add_argument("--dry-run", action="store_true", help="Print leads, do not read or write the sheet")
     ap.add_argument("--source", action="append", help="Only this source (repeatable)")

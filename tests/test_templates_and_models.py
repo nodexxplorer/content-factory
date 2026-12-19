@@ -103,3 +103,24 @@ def test_non_tech_title_is_filtered():
                 location="Worldwide", tags=["web", "react"], description="data entry", remote=True, posted_at=None)
     job = Job(**{k: v for k, v in base.items() if k in fields})
     assert "not a technical role" in matching.hard_filter(job) or matching.hard_filter(job)
+
+
+def test_budget_stops_further_calls(monkeypatch):
+    import gemini_manager as gm
+    import pytest
+    monkeypatch.setenv("GEMINI_MIN_INTERVAL_SECONDS", "0")
+    gm.set_budget("text", 2)
+    assert gm.call("text", "a", lambda: 1) == 1
+    assert gm.call("text", "a", lambda: 2) == 2
+    with pytest.raises(gm.QuotaExhausted):
+        gm.call("text", "a", lambda: 3)
+
+
+def test_pacing_waits_between_text_calls(monkeypatch):
+    import gemini_manager as gm
+    sleeps = []
+    monkeypatch.setattr(gm.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setenv("GEMINI_MIN_INTERVAL_SECONDS", "13")
+    gm.call("text", "a", lambda: 1)
+    gm.call("text", "a", lambda: 1)
+    assert sleeps and 0 < sleeps[0] <= 13

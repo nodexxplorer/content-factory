@@ -2,7 +2,7 @@
 import os
 
 # How many leads one run may write to the sheet.
-MAX_NEW_LEADS_PER_RUN = int(os.getenv("JOB_MAX_NEW_LEADS", "").strip() or 5)
+MAX_NEW_LEADS_PER_RUN = int(os.getenv("JOB_MAX_NEW_LEADS", "").strip() or 3)
 # Leads under this score are dropped. 80+ is a strong match, 60-79 a potential one.
 MIN_SCORE = int(os.getenv("JOB_MIN_SCORE", "").strip() or 60)
 STRONG_SCORE = 80

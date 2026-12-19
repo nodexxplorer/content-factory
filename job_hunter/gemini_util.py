@@ -64,7 +64,7 @@ def candidate_models(client) -> list[str]:
     Same rules as the content pipeline, without importing its heavy modules."""
     import os
 
-    configured = os.getenv("GEMINI_MODEL", "").strip()
+    configured = (os.getenv("JOB_GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "")).strip()
     names = [
         m.name.replace("models/", "")
         for m in client.models.list()

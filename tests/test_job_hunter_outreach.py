@@ -1,3 +1,4 @@
+import os; os.environ.setdefault("GEMINI_MIN_INTERVAL_SECONDS", "0")
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import MagicMock

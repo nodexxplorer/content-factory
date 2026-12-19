@@ -484,6 +484,8 @@ def main():
         raise RuntimeError("Missing GEMINI_API_KEY in environment / .env.")
 
     client = genai.Client(api_key=api_key)
+    _cb = os.getenv("CONTENT_GEMINI_BUDGET", "").strip()
+    gm.set_budget("text", int(_cb) if _cb.isdigit() else 5)
     candidate_models = get_candidate_models(client)
     print(f"Candidate Gemini models ({len(candidate_models)} available)")
 
