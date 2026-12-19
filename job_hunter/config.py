@@ -16,6 +16,11 @@ MAX_EMAILS_PER_DAY = int(os.getenv("JOB_MAX_EMAILS_PER_DAY", "").strip() or 5)
 SAME_RECIPIENT_COOLDOWN_DAYS = 30
 
 # Role families. A title that hits any keyword belongs to that family.
+TECH_TITLE_PATTERN = (
+    r"engineer|developer|programmer|designer|architect|scientist|analyst|intern|software|\bdev\b|devops|"
+    r"front.?end|back.?end|full.?stack|react|web3|blockchain|llm|machine learning|\bai\b|\bml\b"
+)
+
 ROLE_FAMILIES: dict[str, list[str]] = {
     "Frontend / Web": [
         "frontend", "front-end", "front end", "web developer", "web designer", "react",

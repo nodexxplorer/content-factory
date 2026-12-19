@@ -38,6 +38,8 @@ def hard_filter(job: Job) -> str:
     text = _text(job)
     if not _family(job):
         return "title not in a target role family"
+    if not re.search(C.TECH_TITLE_PATTERN, title):
+        return "title is not a technical role"
     if re.search(C.SENIOR_TITLE_PATTERN, title) and not re.search(C.JUNIOR_PATTERN, title):
         return "title is senior level"
     if _years_required(text) >= 4 and not re.search(C.JUNIOR_PATTERN, title):

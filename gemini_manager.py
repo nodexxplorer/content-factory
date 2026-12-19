@@ -25,6 +25,7 @@ def reset() -> None:
     _calls.clear()
     _errors.clear()
     _exhausted.clear()
+    _dead_models.clear()
 
 
 def is_quota_error(exc: Exception) -> bool:
@@ -62,6 +63,7 @@ def call(group: str, feature: str, fn, max_attempts: int = 2):
                 _errors[f"{group}:{feature}"] += 1
                 raise
             _errors[f"{group}:{feature}:429"] += 1
+            print(f"[Gemini] 429 detail: {' '.join(str(exc).split())[:600]}")
             delay = retry_delay(exc)
             if attempt < max_attempts and delay is not None and delay <= MAX_WAIT_SECONDS and not is_daily_limit(exc):
                 print(f"[Gemini] {group} rate limit hit, waiting {delay:.0f}s then trying once more.")
@@ -74,6 +76,23 @@ def call(group: str, feature: str, fn, max_attempts: int = 2):
             _exhausted[group] = reason
             print(f"[Gemini] {reason}")
             raise QuotaExhausted(reason) from exc
+
+
+_dead_models: set[str] = set()
+
+
+def is_model_unusable(exc: Exception) -> bool:
+    """404 or 'no longer available' means this model id will never work for this key."""
+    t = str(exc)
+    return getattr(exc, "code", None) == 404 or "NOT_FOUND" in t or "no longer available" in t
+
+
+def mark_dead(model: str) -> None:
+    _dead_models.add(model)
+
+
+def alive(models: list[str]) -> list[str]:
+    return [m for m in models if m not in _dead_models]
 
 
 def summary() -> str:

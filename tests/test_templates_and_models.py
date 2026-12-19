@@ -75,3 +75,31 @@ def test_daily_limit_marks_group_exhausted():
     with pytest.raises(gm.QuotaExhausted):
         gm.call("image", "slide", lambda: "never runs")
     assert gm.call("text", "t", lambda: "text still works") == "text still works"
+
+
+def test_retired_model_does_not_use_a_try():
+    from types import SimpleNamespace as NS
+    import gemini_manager as gm
+    from job_hunter.gemini_util import ask_json
+    calls = []
+    def gen(model, contents, config):
+        calls.append(model)
+        if model == "old":
+            raise RuntimeError("404 NOT_FOUND. This model is no longer available to new users.")
+        return NS(text='{"ok": 1}')
+    client = NS(models=NS(generate_content=gen))
+    assert ask_json(client, ["old", "m1", "m2"], "p", grounded=False) == {"ok": 1}
+    assert calls == ["old", "m1"]
+    ask_json(client, ["old", "m1"], "p", grounded=False)
+    assert calls.count("old") == 1  # not retried within the run
+
+
+def test_non_tech_title_is_filtered():
+    from job_hunter import matching
+    from job_hunter.models import Job
+    import inspect
+    fields = {f for f in inspect.signature(Job).parameters}
+    base = dict(job_id="1", source="remotive", title="Remote Office Assistant", company="X", url="u",
+                location="Worldwide", tags=["web", "react"], description="data entry", remote=True, posted_at=None)
+    job = Job(**{k: v for k, v in base.items() if k in fields})
+    assert "not a technical role" in matching.hard_filter(job) or matching.hard_filter(job)

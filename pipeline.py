@@ -48,6 +48,8 @@ def get_candidate_models(client: genai.Client) -> list[str]:
     standard = sorted([m for m in models if "lite" not in m.lower()], reverse=True)
     lite = sorted([m for m in models if "lite" in m.lower()], reverse=True)
     ranked = standard + lite
+    alias_first = [m for m in ("gemini-flash-latest", "gemini-flash-lite-latest") if m in ranked]
+    ranked = alias_first + [m for m in ranked if m not in alias_first]
 
     if configured:
         chosen, warning = resolve_configured_model(configured, all_ids)
@@ -195,7 +197,11 @@ def generate_content_pack(
     last_err = None
 
     max_models = max(1, int(os.getenv("GEMINI_MAX_MODELS", "2") or 2))
-    for model_name in candidate_models[:max_models]:
+    tried = 0
+    for model_name in gm.alive(candidate_models):
+        if tried >= max_models:
+            break
+        tried += 1
         for attempt in range(1, 3):
             try:
                 # A 429 never reaches the except block: gm.call waits once if the wait is short,
@@ -221,6 +227,12 @@ def generate_content_pack(
                     )
                     time.sleep(wait_sec)
                     continue
+                if gm.is_model_unusable(e):
+                    gm.mark_dead(model_name)
+                    tried -= 1  # a retired model does not use up one of the allowed tries
+                    last_err = e
+                    print(f"[Model Fallback] {model_name} is not available to this key. Trying the next model...")
+                    break
                 if e.code in (400, 403, 404):
                     # This model id is not usable with this key (or rejects the request): try the next one.
                     last_err = e
