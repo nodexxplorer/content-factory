@@ -358,7 +358,17 @@ def summarize_dispatch_status(dispatch_results: dict, asset_id: str = "") -> tup
     return overall, doc
 
 
-def dispatch_asset_everywhere(asset_payload: dict, existing_platforms: dict | None = None) -> dict:
+def _safe(name: str, fn) -> dict:
+    """A platform that raises must not stop the others or hide what already posted."""
+    try:
+        res = fn()
+        return res if isinstance(res, dict) else {"status": "error", "error": f"unexpected result from {name}"}
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Publisher] {name} raised: {exc}")
+        return {"status": "error", "error": str(exc)[:300]}
+
+
+def dispatch_asset_everywhere(asset_payload: dict, existing_platforms: dict | None = None, on_result=None) -> dict:
     """
     Dispatches an asset pack to any configured publishing destinations:
     - Webhook (Make/n8n/Metricool/Buffer/Upload-Post)
@@ -368,50 +378,53 @@ def dispatch_asset_everywhere(asset_payload: dict, existing_platforms: dict | No
     - X API v2 Thread
 
     If `existing_platforms` is provided, platforms already marked 'published' or
-    'sent' are preserved and not republished.
+    'sent' are preserved and not republished. `on_result(results_so_far)` is called
+    after each platform so progress can be saved straight away.
     """
-    results = {}
+    results: dict = {}
 
-    prev_webhook = _already_published(existing_platforms, "webhook")
-    results["webhook"] = prev_webhook or publish_to_webhook(asset_payload)
+    def record(name: str, res: dict) -> None:
+        results[name] = res
+        if on_result:
+            on_result(dict(results))
+
+    record("webhook", _already_published(existing_platforms, "webhook") or _safe("webhook", lambda: publish_to_webhook(asset_payload)))
 
     prev_li = _already_published(existing_platforms, "linkedin")
     if prev_li:
-        results["linkedin"] = prev_li
+        record("linkedin", prev_li)
     elif asset_payload.get("pdf_path") and Path(asset_payload["pdf_path"]).exists():
-        results["linkedin"] = publish_to_linkedin(
+        record("linkedin", _safe("linkedin", lambda: publish_to_linkedin(
             commentary=asset_payload["linkedin_post"],
             pdf_path=asset_payload["pdf_path"],
             title=asset_payload.get("hook_title", "Thought Leadership Carousel"),
             trending_hashtags=asset_payload.get("trending_hashtags", []),
             fallback_caption=asset_payload.get("instagram_caption", ""),
             pillar=asset_payload.get("pillar", ""),
-        )
+        )))
     else:
-        results["linkedin"] = {"status": "skipped", "reason": "Local PDF file not present on runner"}
+        record("linkedin", {"status": "skipped", "reason": "Local PDF file not present on runner"})
 
-    prev_ig = _already_published(existing_platforms, "instagram")
-    results["instagram"] = prev_ig or publish_to_instagram_carousel(
+    record("instagram", _already_published(existing_platforms, "instagram") or _safe("instagram", lambda: publish_to_instagram_carousel(
         caption=asset_payload["instagram_caption"],
         slide_urls=asset_payload.get("slide_direct_urls", []),
-    )
+    )))
 
     prev_fb = _already_published(existing_platforms, "facebook")
     if prev_fb:
-        results["facebook"] = prev_fb
+        record("facebook", prev_fb)
     else:
         fb_message = (
             asset_payload.get("facebook_post")
             or asset_payload.get("instagram_caption")
             or asset_payload.get("linkedin_post", "")
         )
-        results["facebook"] = publish_to_facebook_page(
+        record("facebook", _safe("facebook", lambda: publish_to_facebook_page(
             message=fb_message,
             slide_urls=asset_payload.get("slide_direct_urls", []),
             slide_paths=asset_payload.get("slide_paths", []),
-        )
+        )))
 
-    prev_x = _already_published(existing_platforms, "x")
-    results["x"] = prev_x or publish_to_x_thread(asset_payload.get("x_thread", []))
-    print("[Publisher] Dispatch summary:", json.dumps(results))
+    record("x", _already_published(existing_platforms, "x") or _safe("x", lambda: publish_to_x_thread(asset_payload.get("x_thread", []))))
+    print("[Publisher] Dispatch summary:", json.dumps(results, default=str))
     return results

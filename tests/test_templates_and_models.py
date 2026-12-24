@@ -124,3 +124,35 @@ def test_pacing_waits_between_text_calls(monkeypatch):
     gm.call("text", "a", lambda: 1)
     gm.call("text", "a", lambda: 1)
     assert sleeps and 0 < sleeps[0] <= 13
+
+
+def test_dispatch_survives_a_crashing_platform_and_saves_progress(monkeypatch, tmp_path):
+    import social_publisher as sp
+    pdf = tmp_path / "a.pdf"; pdf.write_bytes(b"x")
+    monkeypatch.setattr(sp, "publish_to_webhook", lambda p: {"status": "skipped"})
+    monkeypatch.setattr(sp, "publish_to_linkedin", lambda **k: {"status": "published", "id": "L1"})
+    monkeypatch.setattr(sp, "publish_to_instagram_carousel", lambda **k: (_ for _ in ()).throw(RuntimeError("suspended")))
+    monkeypatch.setattr(sp, "publish_to_facebook_page", lambda **k: {"status": "published", "id": "F1"})
+    monkeypatch.setattr(sp, "publish_to_x_thread", lambda t: {"status": "skipped"})
+    saved = []
+    res = sp.dispatch_asset_everywhere(
+        {"pdf_path": str(pdf), "linkedin_post": "hi", "instagram_caption": "c", "x_thread": []},
+        on_result=lambda r: saved.append(dict(r)),
+    )
+    assert res["linkedin"]["status"] == "published" and res["facebook"]["status"] == "published"
+    assert res["instagram"]["status"] == "error"
+    assert "linkedin" in saved[-1] and len(saved) == 5
+
+
+def test_already_published_platforms_are_not_posted_again(monkeypatch, tmp_path):
+    import social_publisher as sp
+    calls = []
+    pdf = tmp_path / "a.pdf"; pdf.write_bytes(b"x")
+    monkeypatch.setattr(sp, "publish_to_webhook", lambda p: {"status": "skipped"})
+    monkeypatch.setattr(sp, "publish_to_linkedin", lambda **k: calls.append("li") or {"status": "published"})
+    monkeypatch.setattr(sp, "publish_to_instagram_carousel", lambda **k: {"status": "error"})
+    monkeypatch.setattr(sp, "publish_to_facebook_page", lambda **k: calls.append("fb") or {"status": "published"})
+    monkeypatch.setattr(sp, "publish_to_x_thread", lambda t: {"status": "skipped"})
+    prev = {"linkedin": {"status": "published"}, "facebook": {"status": "published"}}
+    sp.dispatch_asset_everywhere({"pdf_path": str(pdf), "linkedin_post": "x", "instagram_caption": "c"}, existing_platforms=prev)
+    assert calls == []

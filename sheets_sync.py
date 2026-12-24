@@ -504,7 +504,11 @@ def fetch_approved_staging_rows() -> list[dict]:
 
     for row_idx, row in enumerate(all_values[1:], start=2):
         padded = row + [""] * (len(norm_headers) - len(row))
-        row_map = dict(zip(norm_headers, padded))
+        row_map: dict[str, str] = {}
+        for key, value in zip(norm_headers, padded):
+            # If a column name appears twice, keep the one that has a value.
+            if value or key not in row_map:
+                row_map[key] = value
         status = _get_first(row_map, "approval_status", "status")
         if status.lower() not in {"approved", "partial"}:
             continue

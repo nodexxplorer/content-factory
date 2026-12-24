@@ -406,30 +406,64 @@ def process_approved_sheet_rows():
             "trending_hashtags": [],
         }
         # Claim the row first so a crash or an overlapping run can never post it twice.
+        prior = item.get("platform_status") or {}
+        attempts = int(prior.get("attempts", 0)) + 1
+        existing_platforms = prior.get("platforms")
         mark_staging_row_published(item["row_idx"], "Publishing")
+
+        def _save_progress(results_so_far: dict, _item=item, _attempts=attempts) -> None:
+            # Written after every platform, so a crash later in the run cannot lose what already went out.
+            try:
+                mark_staging_row_published(
+                    _item["row_idx"], "Publishing",
+                    platform_status={"platforms": results_so_far, "asset_id": _item["asset_id"], "attempts": _attempts},
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"[Publish Gate] Could not save progress: {exc}")
+
         try:
-            existing_platforms = (item.get("platform_status") or {}).get("platforms")
-            dispatch_results = dispatch_asset_everywhere(payload, existing_platforms=existing_platforms)
+            dispatch_results = dispatch_asset_everywhere(
+                payload, existing_platforms=existing_platforms, on_result=_save_progress
+            )
         except Exception as exc:  # noqa: BLE001
-            mark_staging_row_published(item["row_idx"], "Approved")
-            _notify_telegram(f"Publish crashed for {item['asset_id']}: {exc}. It stays Approved and will retry.")
+            # Something may already be live. Never put the row back in the queue automatically.
+            mark_staging_row_published(item["row_idx"], "Needs Attention")
+            _notify_telegram(
+                f"Publish crashed for {item['asset_id']}: {exc}. Some platforms may already have posted. "
+                "I did not retry. Check the post, then set the row back to Approved if it should go again."
+            )
             print(f"[Publish Gate] Dispatch crashed for {item['asset_id']}: {exc}")
             continue
+
         final_status, status_doc = summarize_dispatch_status(dispatch_results, asset_id=item["asset_id"])
+        status_doc["attempts"] = attempts
+        gave_up = ""
+        if final_status == "Partial" and attempts >= MAX_PUBLISH_ATTEMPTS:
+            # Something went out. Stop retrying the platforms that keep failing (for example a suspended account).
+            final_status, gave_up = "Published", "gave up on: " + ", ".join(
+                k for k, v in dispatch_results.items()
+                if isinstance(v, dict) and v.get("status") not in {"published", "sent", "skipped"}
+            )
         if final_status == "Published":
             mark_staging_row_published(item["row_idx"], "Published", platform_status=status_doc)
             update_topic_queue_status(item["seed_id"], new_status="Published")
-            print(f"[Publish Gate] Marked {item['asset_id']} as Published.")
+            print(f"[Publish Gate] Marked {item['asset_id']} as Published. {gave_up}")
         elif final_status == "Partial":
             mark_staging_row_published(item["row_idx"], "Partial", platform_status=status_doc)
-            print(f"[Publish Gate] Marked {item['asset_id']} as Partial; failed platforms will retry on next run.")
+            print(f"[Publish Gate] Marked {item['asset_id']} as Partial (attempt {attempts}); failed platforms retry next run.")
+        elif attempts >= MAX_PUBLISH_ATTEMPTS + 1:
+            mark_staging_row_published(item["row_idx"], "Publish Failed", platform_status=status_doc)
+            print(f"[Publish Gate] {item['asset_id']} failed {attempts} times. Stopped retrying.")
         else:
             mark_staging_row_published(item["row_idx"], "Approved", platform_status=status_doc)
-            print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row kept Approved for retry.")
+            print(f"[Publish Gate] Nothing published for {item['asset_id']} (attempt {attempts}); kept Approved for retry.")
         _notify_telegram(
-            f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}): {final_status}\n"
+            f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}): {final_status} {gave_up}\n"
             + "; ".join(f"{k}: {v.get('status','?') if isinstance(v, dict) else '?'}" for k, v in dispatch_results.items())
         )
+
+
+MAX_PUBLISH_ATTEMPTS = 2
 
 
 def _notify_telegram(text: str) -> None:
