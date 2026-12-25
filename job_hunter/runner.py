@@ -107,6 +107,14 @@ def main() -> int:
     ap.add_argument("--min-score", type=int, default=C.MIN_SCORE)
     args = ap.parse_args()
 
+    # Scheduled runs obey the Telegram on/off switch. A run you start by hand always goes ahead.
+    if os.getenv("GITHUB_EVENT_NAME", "") == "schedule":
+        from .switch import is_enabled
+
+        if not is_enabled():
+            print("[Jobs] Job Hunter is switched OFF (send /jobs_on in Telegram). Nothing to do, no Gemini calls made.")
+            return 0
+
     profile = load_profile()
     if args.from_file:
         jobs = [Job(**j) for j in json.loads(Path(args.from_file).read_text(encoding="utf-8"))]

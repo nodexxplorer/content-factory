@@ -486,6 +486,7 @@ def main():
     parser.add_argument("--local", action="store_true", help="Use sample_seeds.json instead of Google Sheets")
     parser.add_argument("--no-publish", action="store_true", help="Generate drafts only without publishing")
     parser.add_argument("--publish-approved-only", action="store_true", help="Only publish rows marked Approved in Sheet")
+    parser.add_argument("--telegram-only", action="store_true", help="Only process Telegram button taps and commands, then exit")
     parser.add_argument("--promote-only", action="store_true", help="Promote 1 Scripted row in Topic_Queue to Queued and exit")
     parser.add_argument("--brainstorm-only", action="store_true", help="Refill Scripted backlog if below threshold and exit")
     parser.add_argument("--check-auth", action="store_true", help="Verify configured API tokens/connections (read-only) and exit")
@@ -503,6 +504,10 @@ def main():
             print(f"[{status:7}] {name:14} -> {info['detail']}")
         if has_error:
             raise SystemExit(1)
+        return
+
+    if args.telegram_only:
+        print(f"[Telegram] {process_telegram_approvals()}")
         return
 
     if args.promote_only:
