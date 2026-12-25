@@ -77,3 +77,23 @@ class RunnerGate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class XSwitch(unittest.TestCase):
+    def test_x_paused_by_default_and_toggle(self):
+        import social_publisher as sp
+
+        data = {}
+        with fake_settings(data):
+            self.assertFalse(sp._x_enabled())
+            self.assertIn("ON", tc.handle_command("/x_on"))
+            self.assertTrue(sp._x_enabled())
+            self.assertIn("PAUSED", tc.handle_command("/x_off"))
+            self.assertFalse(sp._x_enabled())
+
+    def test_dispatch_skips_x_when_paused(self):
+        import social_publisher as sp
+
+        with fake_settings({}), mock.patch.object(sp, "publish_to_x_thread", side_effect=AssertionError("called")):
+            res = sp.dispatch_asset_everywhere({"x_thread": ["hi"]})
+        self.assertEqual(res["x"]["status"], "skipped")

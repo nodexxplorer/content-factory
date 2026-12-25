@@ -12,6 +12,7 @@ HELP = (
     "/jobs_on  turn the Job Hunter on\n"
     "/jobs_off  turn it off (it stops using Gemini)\n"
     "/jobs_status  check if it is on\n"
+    "/x_on  /x_off  /x_status  resume or pause posting to X\n"
     "Changes apply to the next scheduled run."
 )
 
@@ -20,7 +21,7 @@ def parse_command(text: str) -> str:
     """'/jobs_on@MyBot please' -> 'jobs_on'. Plain 'jobs on' also works. Returns '' for anything else."""
     t = (text or "").strip().lower()
     t = re.sub(r"@\w+", "", t)
-    m = re.match(r"^/?(jobs[ _](?:on|off|status)|help)\b", t)
+    m = re.match(r"^/?((?:jobs|x)[ _](?:on|off|status)|help)\b", t)
     return m.group(1).replace(" ", "_") if m else ""
 
 
@@ -34,6 +35,18 @@ def handle_command(text: str) -> str:
     from job_hunter import switch
 
     try:
+        if cmd.startswith("x_"):
+            from settings_store import get_setting, set_setting
+
+            if cmd == "x_on":
+                set_setting("x_posting", "on")
+                return "X posting is ON. The next publish will include X."
+            if cmd == "x_off":
+                set_setting("x_posting", "off")
+                return "X posting is PAUSED. Other platforms are not affected."
+            from social_publisher import _x_enabled
+
+            return "X posting is " + ("ON." if _x_enabled() else "PAUSED.")
         if cmd == "jobs_on":
             switch.set_enabled(True)
             return "Job Hunter is ON. Its next scheduled run will search for jobs."

@@ -358,6 +358,20 @@ def summarize_dispatch_status(dispatch_results: dict, asset_id: str = "") -> tup
     return overall, doc
 
 
+def _x_enabled() -> bool:
+    """X posting follows the Telegram switch. Off by default; a sheet read error counts as off."""
+    try:
+        from settings_store import get_setting
+
+        value = get_setting("x_posting", "").strip().lower()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Publisher] Could not read the X switch ({exc}); leaving X paused.")
+        return False
+    if not value:
+        return os.getenv("X_DEFAULT", "off").strip().lower() in {"on", "true", "1", "yes"}
+    return value in {"on", "true", "1", "yes"}
+
+
 def _safe(name: str, fn) -> dict:
     """A platform that raises must not stop the others or hide what already posted."""
     try:
@@ -425,6 +439,11 @@ def dispatch_asset_everywhere(asset_payload: dict, existing_platforms: dict | No
             slide_paths=asset_payload.get("slide_paths", []),
         )))
 
-    record("x", _already_published(existing_platforms, "x") or _safe("x", lambda: publish_to_x_thread(asset_payload.get("x_thread", []))))
+    if _already_published(existing_platforms, "x"):
+        record("x", _already_published(existing_platforms, "x"))
+    elif not _x_enabled():
+        record("x", {"status": "skipped", "reason": "X is paused (send /x_on in Telegram to resume)"})
+    else:
+        record("x", _safe("x", lambda: publish_to_x_thread(asset_payload.get("x_thread", []))))
     print("[Publisher] Dispatch summary:", json.dumps(results, default=str))
     return results
