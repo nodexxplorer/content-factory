@@ -217,8 +217,14 @@ def main() -> int:
         print("[Outreach] OUTREACH_EMAIL is not set. Add it before sending.")
         return 1
     name = load_profile()["candidate"]["name"]
+    do_remind = not args.no_remind
+    if do_remind and os.getenv("GITHUB_EVENT_NAME", "") == "schedule":
+        from .switch import is_enabled
+
+        if not is_enabled():
+            do_remind = False  # switched off: still send what you approved, but no daily reminders
     summary = run_outreach(store.SheetRepo(), sender, name, dry_run=args.dry_run,
-                           do_send=not args.no_send, do_remind=not args.no_remind)
+                           do_send=not args.no_send, do_remind=do_remind)
     report = format_report(summary)
     print(report.replace("<b>", "").replace("</b>", "").replace("<pre>", "").replace("</pre>", "") or "[Outreach] Nothing to do.")
     if report and not args.dry_run:

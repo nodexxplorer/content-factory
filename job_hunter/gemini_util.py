@@ -25,12 +25,16 @@ def ask_json(client, models: list[str], prompt: str, expect: str = "object", gro
     A quota error (429) stops all further Gemini text calls in this run. Returns parsed JSON or None. Never raises."""
     import gemini_manager as gm
 
-    for model in models[: (tries or 2)]:
+    used = 0
+    for model in gm.alive(models):
+        if used >= (tries or 2):
+            break
         try:
             cfg = types.GenerateContentConfig(
                 tools=[types.Tool(google_search=types.GoogleSearch())] if grounded else None,
                 temperature=0.3,
             )
+            used += 1
             resp = gm.call("text", feature, lambda: client.models.generate_content(model=model, contents=prompt, config=cfg))
             data = parse_json_block((resp.text or "").strip(), expect)
             if data is not None:
@@ -40,10 +44,19 @@ def ask_json(client, models: list[str], prompt: str, expect: str = "object", gro
         except Exception as exc:
             first = str(exc).splitlines()[0][:140] if str(exc) else type(exc).__name__
             print(f"[Jobs] Gemini call failed on {model}: {first}")
+            if gm.is_model_unusable(exc):
+                gm.mark_dead(model)
+                used -= 1  # a retired model should not use up one of the tries
     return None
 
 
 EXCLUDED_KEYWORDS = ("omni", "image", "audio", "tts", "exp")
+
+
+def _prefer_aliases(ranked: list[str]) -> list[str]:
+    """Moving aliases (gemini-flash-latest) never point at a retired model, so try them first when listed."""
+    first = [m for m in ("gemini-flash-latest", "gemini-flash-lite-latest") if m in ranked]
+    return first + [m for m in ranked if m not in first]
 
 
 def candidate_models(client) -> list[str]:
@@ -51,7 +64,7 @@ def candidate_models(client) -> list[str]:
     Same rules as the content pipeline, without importing its heavy modules."""
     import os
 
-    configured = os.getenv("GEMINI_MODEL", "").strip()
+    configured = (os.getenv("JOB_GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "")).strip()
     names = [
         m.name.replace("models/", "")
         for m in client.models.list()
@@ -71,6 +84,7 @@ def candidate_models(client) -> list[str]:
             print(f"[Jobs] WARNING: {warning}")
         elif chosen:
             return [chosen] + [m for m in ranked if m != chosen]
+    ranked = _prefer_aliases(ranked)
     if not ranked:
         raise RuntimeError("No eligible Gemini Flash models found on this API key.")
     return ranked

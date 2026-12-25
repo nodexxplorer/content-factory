@@ -1,0 +1,47 @@
+name: Telegram commands
+
+# Picks up button taps (Approve / Skip) and chat commands (/jobs_on, /jobs_off, /jobs_status)
+# every 30 minutes. It uses no Gemini and only a few seconds of runner time.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: telegram-commands
+  cancel-in-progress: false
+
+jobs:
+  commands:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install the few packages needed
+        run: pip install requests gspread python-dotenv google-auth
+
+      - name: Write Google service account file
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON_CONTENT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON_CONTENT" > service_account.json
+
+      - name: Process Telegram taps and commands
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: service_account.json
+        run: python -c "import telegram_notifier as t; print(t.process_telegram_approvals())"
+
+      - name: Remove service account file
+        if: always()
+        run: rm -f service_account.json

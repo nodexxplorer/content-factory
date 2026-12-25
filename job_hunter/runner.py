@@ -4,6 +4,7 @@
     python -m job_hunter.runner                  # write new leads to the Job_Leads tab
 """
 import argparse
+import os
 import json
 from pathlib import Path
 
@@ -93,6 +94,9 @@ def _gemini():
 
 def main() -> int:
     load_dotenv()
+    import gemini_manager as gm
+    _b = os.getenv("JOB_GEMINI_BUDGET", "").strip()
+    gm.set_budget("text", int(_b) if _b.isdigit() else 8)
     ap = argparse.ArgumentParser(description="Job Hunter: discovery and scoring")
     ap.add_argument("--dry-run", action="store_true", help="Print leads, do not read or write the sheet")
     ap.add_argument("--source", action="append", help="Only this source (repeatable)")
@@ -102,6 +106,14 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=C.MAX_NEW_LEADS_PER_RUN)
     ap.add_argument("--min-score", type=int, default=C.MIN_SCORE)
     args = ap.parse_args()
+
+    # Scheduled runs obey the Telegram on/off switch. A run you start by hand always goes ahead.
+    if os.getenv("GITHUB_EVENT_NAME", "") == "schedule":
+        from .switch import is_enabled
+
+        if not is_enabled():
+            print("[Jobs] Job Hunter is switched OFF (send /jobs_on in Telegram). Nothing to do, no Gemini calls made.")
+            return 0
 
     profile = load_profile()
     if args.from_file:

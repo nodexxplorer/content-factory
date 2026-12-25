@@ -70,7 +70,7 @@ def process_telegram_approvals() -> dict[str, list[str]]:
     try:
         resp = requests.get(
             f"{base}/getUpdates",
-            params={"allowed_updates": '["callback_query"]', "timeout": 0},
+            params={"allowed_updates": '["callback_query","message"]', "timeout": 0},
             timeout=15,
         )
         if not resp.ok:
@@ -88,6 +88,18 @@ def process_telegram_approvals() -> dict[str, list[str]]:
     max_update_id = 0
     for upd in updates:
         max_update_id = max(max_update_id, int(upd.get("update_id", 0)))
+        msg = upd.get("message") or {}
+        if msg and str((msg.get("chat") or {}).get("id", "")).strip() == chat_id:
+            from telegram_commands import handle_command
+
+            reply = handle_command(str(msg.get("text", "")))
+            if reply:
+                summary.setdefault("commands", []).append(str(msg.get("text", ""))[:40])
+                try:
+                    requests.post(f"{base}/sendMessage", json={"chat_id": chat_id, "text": reply}, timeout=15)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[Telegram] Could not reply to command: {exc}")
+            continue
         cq = upd.get("callback_query") or {}
         cq_id = cq.get("id", "")
         msg_chat_id = str((cq.get("message") or {}).get("chat", {}).get("id", "")).strip()

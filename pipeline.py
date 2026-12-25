@@ -48,6 +48,8 @@ def get_candidate_models(client: genai.Client) -> list[str]:
     standard = sorted([m for m in models if "lite" not in m.lower()], reverse=True)
     lite = sorted([m for m in models if "lite" in m.lower()], reverse=True)
     ranked = standard + lite
+    alias_first = [m for m in ("gemini-flash-latest", "gemini-flash-lite-latest") if m in ranked]
+    ranked = alias_first + [m for m in ranked if m not in alias_first]
 
     if configured:
         chosen, warning = resolve_configured_model(configured, all_ids)
@@ -195,7 +197,11 @@ def generate_content_pack(
     last_err = None
 
     max_models = max(1, int(os.getenv("GEMINI_MAX_MODELS", "2") or 2))
-    for model_name in candidate_models[:max_models]:
+    tried = 0
+    for model_name in gm.alive(candidate_models):
+        if tried >= max_models:
+            break
+        tried += 1
         for attempt in range(1, 3):
             try:
                 # A 429 never reaches the except block: gm.call waits once if the wait is short,
@@ -221,6 +227,12 @@ def generate_content_pack(
                     )
                     time.sleep(wait_sec)
                     continue
+                if gm.is_model_unusable(e):
+                    gm.mark_dead(model_name)
+                    tried -= 1  # a retired model does not use up one of the allowed tries
+                    last_err = e
+                    print(f"[Model Fallback] {model_name} is not available to this key. Trying the next model...")
+                    break
                 if e.code in (400, 403, 404):
                     # This model id is not usable with this key (or rejects the request): try the next one.
                     last_err = e
@@ -394,30 +406,64 @@ def process_approved_sheet_rows():
             "trending_hashtags": [],
         }
         # Claim the row first so a crash or an overlapping run can never post it twice.
+        prior = item.get("platform_status") or {}
+        attempts = int(prior.get("attempts", 0)) + 1
+        existing_platforms = prior.get("platforms")
         mark_staging_row_published(item["row_idx"], "Publishing")
+
+        def _save_progress(results_so_far: dict, _item=item, _attempts=attempts) -> None:
+            # Written after every platform, so a crash later in the run cannot lose what already went out.
+            try:
+                mark_staging_row_published(
+                    _item["row_idx"], "Publishing",
+                    platform_status={"platforms": results_so_far, "asset_id": _item["asset_id"], "attempts": _attempts},
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"[Publish Gate] Could not save progress: {exc}")
+
         try:
-            existing_platforms = (item.get("platform_status") or {}).get("platforms")
-            dispatch_results = dispatch_asset_everywhere(payload, existing_platforms=existing_platforms)
+            dispatch_results = dispatch_asset_everywhere(
+                payload, existing_platforms=existing_platforms, on_result=_save_progress
+            )
         except Exception as exc:  # noqa: BLE001
-            mark_staging_row_published(item["row_idx"], "Approved")
-            _notify_telegram(f"Publish crashed for {item['asset_id']}: {exc}. It stays Approved and will retry.")
+            # Something may already be live. Never put the row back in the queue automatically.
+            mark_staging_row_published(item["row_idx"], "Needs Attention")
+            _notify_telegram(
+                f"Publish crashed for {item['asset_id']}: {exc}. Some platforms may already have posted. "
+                "I did not retry. Check the post, then set the row back to Approved if it should go again."
+            )
             print(f"[Publish Gate] Dispatch crashed for {item['asset_id']}: {exc}")
             continue
+
         final_status, status_doc = summarize_dispatch_status(dispatch_results, asset_id=item["asset_id"])
+        status_doc["attempts"] = attempts
+        gave_up = ""
+        if final_status == "Partial" and attempts >= MAX_PUBLISH_ATTEMPTS:
+            # Something went out. Stop retrying the platforms that keep failing (for example a suspended account).
+            final_status, gave_up = "Published", "gave up on: " + ", ".join(
+                k for k, v in dispatch_results.items()
+                if isinstance(v, dict) and v.get("status") not in {"published", "sent", "skipped"}
+            )
         if final_status == "Published":
             mark_staging_row_published(item["row_idx"], "Published", platform_status=status_doc)
             update_topic_queue_status(item["seed_id"], new_status="Published")
-            print(f"[Publish Gate] Marked {item['asset_id']} as Published.")
+            print(f"[Publish Gate] Marked {item['asset_id']} as Published. {gave_up}")
         elif final_status == "Partial":
             mark_staging_row_published(item["row_idx"], "Partial", platform_status=status_doc)
-            print(f"[Publish Gate] Marked {item['asset_id']} as Partial; failed platforms will retry on next run.")
+            print(f"[Publish Gate] Marked {item['asset_id']} as Partial (attempt {attempts}); failed platforms retry next run.")
+        elif attempts >= MAX_PUBLISH_ATTEMPTS + 1:
+            mark_staging_row_published(item["row_idx"], "Publish Failed", platform_status=status_doc)
+            print(f"[Publish Gate] {item['asset_id']} failed {attempts} times. Stopped retrying.")
         else:
             mark_staging_row_published(item["row_idx"], "Approved", platform_status=status_doc)
-            print(f"[Publish Gate] Dispatch failed for {item['asset_id']}; row kept Approved for retry.")
+            print(f"[Publish Gate] Nothing published for {item['asset_id']} (attempt {attempts}); kept Approved for retry.")
         _notify_telegram(
-            f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}): {final_status}\n"
+            f"Publish report for {item['asset_id']} ({item['hook_title'][:60]}): {final_status} {gave_up}\n"
             + "; ".join(f"{k}: {v.get('status','?') if isinstance(v, dict) else '?'}" for k, v in dispatch_results.items())
         )
+
+
+MAX_PUBLISH_ATTEMPTS = 2
 
 
 def _notify_telegram(text: str) -> None:
@@ -440,6 +486,7 @@ def main():
     parser.add_argument("--local", action="store_true", help="Use sample_seeds.json instead of Google Sheets")
     parser.add_argument("--no-publish", action="store_true", help="Generate drafts only without publishing")
     parser.add_argument("--publish-approved-only", action="store_true", help="Only publish rows marked Approved in Sheet")
+    parser.add_argument("--telegram-only", action="store_true", help="Only process Telegram button taps and commands, then exit")
     parser.add_argument("--promote-only", action="store_true", help="Promote 1 Scripted row in Topic_Queue to Queued and exit")
     parser.add_argument("--brainstorm-only", action="store_true", help="Refill Scripted backlog if below threshold and exit")
     parser.add_argument("--check-auth", action="store_true", help="Verify configured API tokens/connections (read-only) and exit")
@@ -459,6 +506,10 @@ def main():
             raise SystemExit(1)
         return
 
+    if args.telegram_only:
+        print(f"[Telegram] {process_telegram_approvals()}")
+        return
+
     if args.promote_only:
         promote_next_scripted_seed()
         return
@@ -472,6 +523,8 @@ def main():
         raise RuntimeError("Missing GEMINI_API_KEY in environment / .env.")
 
     client = genai.Client(api_key=api_key)
+    _cb = os.getenv("CONTENT_GEMINI_BUDGET", "").strip()
+    gm.set_budget("text", int(_cb) if _cb.isdigit() else 5)
     candidate_models = get_candidate_models(client)
     print(f"Candidate Gemini models ({len(candidate_models)} available)")
 

@@ -1,3 +1,4 @@
+import os; os.environ.setdefault("GEMINI_MIN_INTERVAL_SECONDS", "0")
 import json
 import unittest
 from types import SimpleNamespace as NS

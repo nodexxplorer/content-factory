@@ -2,7 +2,7 @@
 import os
 
 # How many leads one run may write to the sheet.
-MAX_NEW_LEADS_PER_RUN = int(os.getenv("JOB_MAX_NEW_LEADS", "").strip() or 5)
+MAX_NEW_LEADS_PER_RUN = int(os.getenv("JOB_MAX_NEW_LEADS", "").strip() or 3)
 # Leads under this score are dropped. 80+ is a strong match, 60-79 a potential one.
 MIN_SCORE = int(os.getenv("JOB_MIN_SCORE", "").strip() or 60)
 STRONG_SCORE = 80
@@ -16,6 +16,11 @@ MAX_EMAILS_PER_DAY = int(os.getenv("JOB_MAX_EMAILS_PER_DAY", "").strip() or 5)
 SAME_RECIPIENT_COOLDOWN_DAYS = 30
 
 # Role families. A title that hits any keyword belongs to that family.
+TECH_TITLE_PATTERN = (
+    r"engineer|developer|programmer|designer|architect|scientist|analyst|intern|software|\bdev\b|devops|"
+    r"front.?end|back.?end|full.?stack|react|web3|blockchain|llm|machine learning|\bai\b|\bml\b"
+)
+
 ROLE_FAMILIES: dict[str, list[str]] = {
     "Frontend / Web": [
         "frontend", "front-end", "front end", "web developer", "web designer", "react",
